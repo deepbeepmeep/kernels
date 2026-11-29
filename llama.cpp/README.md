@@ -1,4 +1,4 @@
-# llamacpp-gguf-cuda 1.0.31
+# llamacpp-gguf-cuda 1.0.32
 
 ## Routed IQ experts for Inkling 2 Mini
 
@@ -157,6 +157,8 @@ The PTQ1_0 (Bonsai ternary) tensor-core path for 2-8 activation rows is instruct
 Q4_K and PTQ1_0 linears with 2-8 activation rows (speculative verification) can run on INT8 tensor cores (`csrc/short_batch_mma.cu`, compute capability 8.0+). Blocks stream 16/32-row weight tiles into shared memory with coalesced 16-byte `cp.async` copies and form one exact integer dot product per 32-value activation block with `mma.sync.m16n8k32`; each packed weight byte is decoded once for all rows. Activation quantization matches the MMVQ Q8_1 arithmetic, including fused SiLU-multiply rounding. Weights stay packed; only the Q8 activations are allocated. One row, 9+ rows, other formats and HIP keep the existing dispatch.
 
 Policy (`set_short_batch_mode`, or `LLAMACPP_GGUF_SHORT_BATCH=auto|native|mma`): `auto` (default) applies per-shape decisions recorded with `set_short_batch_decision`, and otherwise enables the path only on compute capability 12.0 (RTX 50 / RTX PRO Blackwell), where tiles were tuned and validated on an RTX 5090. WanGP records decisions after measuring both kernels on the model's own weights before CUDA graph capture. `native` always uses MMVQ; `mma` forces tensor cores on 8.0+. Architectures below 8.0 compile trapping stubs that dispatch never selects.
+
+Row-invariant MMVQ (`set_mmvq_row_invariant(True)`, NVIDIA, off by default): MMVQ products of 2-8 rows split each row's K loop as a one-row product does, so every row's result is bit-identical to computing it alone and greedy decoding with speculative drafts gives the same tokens as decoding without them. Upstream's choice, kept by default, gives 5-8 rows fewer warps per row: faster (up to about a fifth on an RTX 5090) but summed in another order. Set it before CUDA graph capture; captured graphs keep the kernels of their setting.
 
 ## 1.0.23 additions
 

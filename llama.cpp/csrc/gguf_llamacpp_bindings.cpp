@@ -8,6 +8,8 @@
 #include <pybind11/stl.h>
 
 at::Tensor prism_hadamard(at::Tensor, at::Tensor, bool, int64_t, int64_t, int64_t);
+void ggml_cuda_set_mmvq_row_invariant(bool enabled);
+bool ggml_cuda_mmvq_row_invariant();
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("supports_linear_fusions", &gguf_cuda_supports_linear_fusions);
@@ -32,6 +34,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         pybind11::arg("fused_output") = false,
         pybind11::arg("silu_mul") = false
     );
+    m.def("set_mmvq_row_invariant", &ggml_cuda_set_mmvq_row_invariant, "MMVQ at 2-8 rows: each row summed as when computed alone (off by default; captured CUDA graphs keep their setting).");
+    m.def("mmvq_row_invariant", &ggml_cuda_mmvq_row_invariant, "Whether MMVQ at 2-8 rows is row-invariant.");
     m.def("embedding", &gguf_cuda_embedding, "GGUF embedding lookup using CUDA row dequantization.");
     m.def("linear_chunked", &gguf_cuda_linear_chunked,
         "Linear over many rows in one cooperative launch, its Q8 ring bounded by scratch_bytes; None when unsupported.");

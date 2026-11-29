@@ -218,6 +218,21 @@ def clear_short_batch_decisions() -> None:
     _C.clear_short_batch_decisions()
 
 
+def has_mmvq_row_invariance() -> bool:
+    """Whether this build can make MMVQ at 2-8 rows row-invariant (set_mmvq_row_invariant)."""
+    return hasattr(_C, "set_mmvq_row_invariant")
+
+
+def set_mmvq_row_invariant(enabled: bool) -> None:
+    """Off by default. On, each row of a 2-8 row MMVQ product is summed as when computed alone, so greedy decoding with drafts gives the
+    tokens of decoding without them; it costs up to a fifth of those products' speed. Set before CUDA graph capture: graphs keep their setting."""
+    _C.set_mmvq_row_invariant(bool(enabled))
+
+
+def mmvq_row_invariant() -> bool:
+    return has_mmvq_row_invariance() and bool(_C.mmvq_row_invariant())
+
+
 def iq_rows_revision() -> int:
     """Revision of the multi-row IQ kernels: a measured decision holds for the revision it was measured with."""
     from . import _iq_rows
@@ -371,4 +386,5 @@ __all__ = [
     "supports_embedding_qtype_name", "supports_linear_qtype_name", "supports_qtype_name", "supports_linear_fusions",
     "supports_linear_layout", "packed_row_kernel",
     "has_bounded_batched_reads", "has_head_candidates", "head_candidates", "head_group_bits", "head_sign_bits", "has_short_batch_policy", "set_short_batch_mode", "short_batch_mode", "set_short_batch_decision", "clear_short_batch_decisions",
+    "has_mmvq_row_invariance", "set_mmvq_row_invariant", "mmvq_row_invariant",
 ]

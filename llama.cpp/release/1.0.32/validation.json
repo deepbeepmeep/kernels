@@ -1,0 +1,130 @@
+{
+  "version": "1.0.32",
+  "cuda_architecture_tested": "SM120",
+  "change": "native _C rebuilt with the optional MMVQ row-invariance switch (off by default); every other native library byte-identical to 1.0.31",
+  "hip": "ROCm 10 wheels keep their 1.0.31 native extensions (switch not available); Python package only; not executed on AMD hardware",
+  "wheels": [
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch210cu130py311-cp311-cp311-linux_x86_64.whl",
+      "size": 286382447,
+      "sha256": "9af97468056ad3a0761326fa0aa3e6f7dd7e84b7569a4e79a8ada0ccf106a94b",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch210cu130py311-cp311-cp311-linux_x86_64.whl",
+      "parent_sha256": "4107e5dfdc74834c9eb977dbc63638e2b6ab2646ee038b7eedae34e57ff0aa60",
+      "native_c_sha256": "4205cdc230518818934d69aaee757277f749e4bd36a30e2d6af5623c9e7441f9",
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch210cu130py311.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch210cu130py311.dist-info/RECORD",
+        "llamacpp_gguf_cuda/_C.cpython-311-x86_64-linux-gnu.so",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ],
+      "release_check": {
+        "version_reported": true,
+        "switch_present": true,
+        "switch_default_off": true,
+        "q6k_7_rows_invariant_when_on": true,
+        "q6k_7_rows_invariant_when_off": false,
+        "finite_both_modes": true
+      }
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch210cu130py311-cp311-cp311-win_amd64.whl",
+      "size": 278412278,
+      "sha256": "17831f21ad7a2f37b7a564fcb8d67834be780810b20562af145da1a214cf8e71",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch210cu130py311-cp311-cp311-win_amd64.whl",
+      "parent_sha256": "f17d9975671912fe44ba69ed92d35eca07dc5a4067d32b28eee2aa57b453b96e",
+      "native_c_sha256": "0e054fedff478b373fa190ee43fb3897b62208841ecea3e276db52184de3e2c5",
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch210cu130py311.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch210cu130py311.dist-info/RECORD",
+        "llamacpp_gguf_cuda/_C.cp311-win_amd64.pyd",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ],
+      "release_check": {
+        "version_reported": true,
+        "switch_present": true,
+        "switch_default_off": true,
+        "q6k_7_rows_invariant_when_on": true,
+        "q6k_7_rows_invariant_when_off": false,
+        "finite_both_modes": true
+      },
+      "test_mmvq_row_invariant": "PASSED (Q4_K, Q5_K, Q6_K, Q8_0; 2-8 rows; both modes)"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch213rocm100py312-cp312-cp312-linux_x86_64.whl",
+      "size": 31660696,
+      "sha256": "5ac32007486e28776d5697261ef0fcc18a2691c256e1d7e4d07258125c97c0d9",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch213rocm100py312-cp312-cp312-linux_x86_64.whl",
+      "parent_sha256": "430453e12e58a4084eb360c2656188631a4cf4446454c06e23dff69545d211af",
+      "native_c_sha256": null,
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch213rocm100py312.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch213rocm100py312.dist-info/RECORD",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ]
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch213rocm100py312-cp312-cp312-win_amd64.whl",
+      "size": 27421412,
+      "sha256": "fcd06c6f254eeef4e58e70ca2513a3cd46d3fd277319374a597e8273fc39217c",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch213rocm100py312-cp312-cp312-win_amd64.whl",
+      "parent_sha256": "68374d5ebd2df2a5f9f173a3ff922c5d57f05e2154f50de7bcd14cc8908e0d94",
+      "native_c_sha256": null,
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch213rocm100py312.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch213rocm100py312.dist-info/RECORD",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ]
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch271cu128py310-cp310-cp310-linux_x86_64.whl",
+      "size": 429279425,
+      "sha256": "92b88bc25d4cf913e0b9ca0a65ec40b28394101ab6600fb11377d4c9e73f2cd5",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch271cu128py310-cp310-cp310-linux_x86_64.whl",
+      "parent_sha256": "a1b523d56bfe3e32eb4c581746141b54cdc6c94c0f288aaa126caaf1058f5d61",
+      "native_c_sha256": "fbb1c3eab0479156cec76315bb0d4e86f519683a4597b46a078c2a211e625c8b",
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch271cu128py310.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch271cu128py310.dist-info/RECORD",
+        "llamacpp_gguf_cuda/_C.cpython-310-x86_64-linux-gnu.so",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ],
+      "release_check": {
+        "version_reported": true,
+        "switch_present": true,
+        "switch_default_off": true,
+        "q6k_7_rows_invariant_when_on": true,
+        "q6k_7_rows_invariant_when_off": false,
+        "finite_both_modes": true
+      }
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.32+torch271cu128py310-cp310-cp310-win_amd64.whl",
+      "size": 417537818,
+      "sha256": "245125b0cc99a8b7a57b4e9f252278a920c69ac54edc8bc9bf87d794834a9264",
+      "parent": "llamacpp_gguf_cuda-1.0.31+torch271cu128py310-cp310-cp310-win_amd64.whl",
+      "parent_sha256": "280b8523dfe488099d525480ac1ca286a380e27aabcebfaaec97c6ad34a36bcc",
+      "native_c_sha256": "b2491c7abc8767137639623ca9022526508ca1de0237382b139d9e3c3cb317d8",
+      "files_differing_from_parent": [
+        "llamacpp_gguf_cuda-V+torch271cu128py310.dist-info/METADATA",
+        "llamacpp_gguf_cuda-V+torch271cu128py310.dist-info/RECORD",
+        "llamacpp_gguf_cuda/_C.cp310-win_amd64.pyd",
+        "llamacpp_gguf_cuda/__init__.py",
+        "llamacpp_gguf_cuda/version.py"
+      ],
+      "release_check": {
+        "version_reported": true,
+        "switch_present": true,
+        "switch_default_off": true,
+        "q6k_7_rows_invariant_when_on": true,
+        "q6k_7_rows_invariant_when_off": false,
+        "finite_both_modes": true
+      },
+      "test_mmvq_row_invariant": "PASSED (Q4_K, Q5_K, Q6_K, Q8_0; 2-8 rows; both modes)"
+    }
+  ]
+}

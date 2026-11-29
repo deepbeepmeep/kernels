@@ -13,11 +13,13 @@ if torch.version.hip is not None:
 
 
 def _vc_tools_dir() -> str:
-    base = Path(r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC")
-    entries = [entry for entry in base.iterdir() if entry.is_dir()]
+    # Visual Studio 2022, any edition (Community, Professional, Enterprise, or the Build Tools, installed under Program Files (x86))
+    bases = [Path(root) / "Microsoft Visual Studio" / "2022" / edition / "VC" / "Tools" / "MSVC"
+             for root in (r"C:\Program Files", r"C:\Program Files (x86)") for edition in ("Community", "Professional", "Enterprise", "BuildTools")]
+    entries = [entry for base in bases if base.is_dir() for entry in base.iterdir() if entry.is_dir()]
     if not entries:
-        raise FileNotFoundError(f"Missing MSVC tools in {base}")
-    return str(sorted(entries)[-1])
+        raise FileNotFoundError(f"Missing MSVC tools in {', '.join(map(str, bases))}")
+    return str(sorted(entries, key=lambda entry: entry.name)[-1])
 
 
 def _windows_sdk_dir() -> tuple[str, str]:
@@ -74,7 +76,7 @@ from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 ROOT = Path(__file__).resolve().parent
 CSRC = Path("csrc")
 GGML = Path("_vendor") / "llama.cpp" / "ggml"
-BASE_VERSION = "1.0.31"
+BASE_VERSION = "1.0.32"
 VERSION_SUFFIX = os.environ.get("LLAMACPP_GGUF_CUDA_VERSION_SUFFIX", "").strip()
 PACKAGE_VERSION = BASE_VERSION + VERSION_SUFFIX
 PACKAGE_DESCRIPTION = os.environ.get("LLAMACPP_GGUF_CUDA_DESCRIPTION", "Reusable GGUF CUDA kernels built from llama.cpp CUDA code paths.")
