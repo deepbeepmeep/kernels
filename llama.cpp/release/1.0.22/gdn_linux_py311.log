@@ -1,11 +1,11 @@
 ............                                                             [100%]
 =============================== warnings summary ===============================
-../../../../home/marc/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:362: 14 warnings
-  /home/marc/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:362: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+../../../../home/user/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:362: 14 warnings
+  /home/user/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:362: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
-../../../../home/marc/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:1480
-  /home/marc/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:1480: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+../../../../home/user/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:1480
+  /home/user/anaconda3/envs/py311/lib/python3.11/site-packages/torch/jit/_script.py:1480: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html

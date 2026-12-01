@@ -9,7 +9,7 @@
       "function": "q8_prefill_async_kernel",
       "shared": 33792,
       "threads": 128,
-      "sha256": "fea4bf62397975447c77bafee232d34d658c92be6c7caca34bf74100d9950f1b",
+      "sha256": "eb05d02e76a8ad46fe75605d3fa3ca92cdcc5d60adfe10c48ff38a3aabcb6902",
       "signature": {
         "q_ptr": "*fp16",
         "k_ptr": "*i8",
@@ -39,7 +39,7 @@
       "function": "q8_prefill_async_kernel",
       "shared": 33792,
       "threads": 128,
-      "sha256": "d994f66f0e2b53360e193d78a23dcb10ab8ea8f90d05ecc59e1a626815952f32",
+      "sha256": "bfbd9c7cbd4a6b4cc983483a4978cfe98ebebb02b5f9bfbac34ec84f1eb7ca5f",
       "signature": {
         "q_ptr": "*bf16",
         "k_ptr": "*i8",
@@ -69,7 +69,7 @@
       "function": "q8_grouped_async_kernel",
       "shared": 17408,
       "threads": 128,
-      "sha256": "b3cdce1e1e6424c266c42e19afebee34172fd7bfe65d865c326d3c41fc9d082b",
+      "sha256": "a6483721607fc34a55dfb9c4f56560ded24efb97edb4d0534e4b3a152d9124da",
       "signature": {
         "q_ptr": "*fp16",
         "k_ptr": "*i8",
@@ -95,7 +95,7 @@
       "function": "q8_grouped_async_kernel",
       "shared": 17408,
       "threads": 128,
-      "sha256": "cbcdce30895124517e5959dba2a02f77d9f9d8ce8c2755655a0336e3e1e43d7d",
+      "sha256": "a91e0298ffd1ecc212871f533a2f1c3db7bd2a466af65f3c8b402ced3af41836",
       "signature": {
         "q_ptr": "*bf16",
         "k_ptr": "*i8",

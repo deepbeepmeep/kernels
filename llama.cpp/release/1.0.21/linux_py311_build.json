@@ -3,7 +3,7 @@
   "python": "3.11.9 (main, Apr 19 2024, 16:48:06) [GCC 11.2.0]",
   "torch": "2.10.0+cu130",
   "torch_cuda": "13.0",
-  "cuda_home": "/home/marc/anaconda3/envs/py311/targets/x86_64-linux",
+  "cuda_home": "/home/user/anaconda3/envs/py311/targets/x86_64-linux",
   "compiler": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Tue_Dec_16_07:23:41_PM_PST_2025\nCuda compilation tools, release 13.1, V13.1.115\nBuild cuda_13.1.r13.1/compiler.37061995_0\n",
   "architectures": [
     "sm_75",

@@ -1,6 +1,6 @@
 {
   "version": "1.0.21+torch210cu130py311",
-  "package": "/home/marc/gguf-release-1.0.21/validate_linux_py311/package/llamacpp_gguf_cuda/__init__.py",
+  "package": "/home/user/gguf-release-1.0.21/validate_linux_py311/package/llamacpp_gguf_cuda/__init__.py",
   "python": "3.11.9 (main, Apr 19 2024, 16:48:06) [GCC 11.2.0]",
   "torch": "2.10.0+cu130",
   "cuda": "13.0",

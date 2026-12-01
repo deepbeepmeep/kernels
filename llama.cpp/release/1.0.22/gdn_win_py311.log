@@ -1,11 +1,11 @@
 ............                                                             [100%]
 ============================== warnings summary ===============================
-C:\Users\Marc\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:362: 14 warnings
-  C:\Users\Marc\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:362: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+C:\Users\user\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:362: 14 warnings
+  C:\Users\user\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:362: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
-C:\Users\Marc\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:1480
-  C:\Users\Marc\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:1480: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+C:\Users\user\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:1480
+  C:\Users\user\anaconda3\envs\py311\Lib\site-packages\torch\jit\_script.py:1480: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
