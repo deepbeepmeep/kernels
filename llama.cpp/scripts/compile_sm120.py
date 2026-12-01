@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import time
 import subprocess
@@ -25,6 +26,9 @@ source = ROOT / 'csrc/sm120_async.py'
 spec = importlib.util.spec_from_file_location('sm120_async', source)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+# The binaries name Triton's source files: mask the user folder in those paths, keeping their length (cubin offsets stay valid).
+_USER = re.compile(rb'(?i)(/home/|users[\\/]{1,2})' + re.escape(Path.home().name.encode()) + rb'(?=[\\/])')
+neutral = lambda data: _USER.sub(lambda m: m.group(1) + (b'user' * 16)[:m.end() - m.end(1)], data)
 output = ROOT / 'src/llamacpp_gguf_cuda/kernels' / f'sm120_cu{args.cuda_major}'
 output.mkdir(parents=True, exist_ok=True)
 manifest = {'ptxas_version': subprocess.check_output([str(args.ptxas.resolve()), '--version'], text=True).strip(), 'ptx_version': 87 if args.cuda_major == '12' else 90, 'triton': triton.__version__, 'target': 'sm_120', 'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'kernels': {}}
@@ -56,9 +60,9 @@ for name in ('q8_prefill_async_kernel', 'q8_grouped_async_kernel'):
         compiled = triton.compile(ast, target=GPUTarget('cuda', 120, 32), options={'num_warps': 4, 'num_stages': 1, 'ptx_version': 87 if args.cuda_major == '12' else 90})
         assert compiled.metadata.global_scratch_size == 0 and compiled.metadata.profile_scratch_size == 0
         key = name.replace('_kernel', '') + '_' + dtype
-        binary = compiled.asm['cubin']
+        binary = neutral(compiled.asm['cubin'])
         (output / f'{key}.cubin').write_bytes(binary)
-        (output / f'{key}.ptx').write_text(compiled.asm['ptx'], encoding='utf-8')
+        (output / f'{key}.ptx').write_bytes(neutral(compiled.asm['ptx'].encode('utf-8')))
         manifest['kernels'][key] = {'function': compiled.metadata.name, 'shared': compiled.metadata.shared, 'threads': 128, 'sha256': hashlib.sha256(binary).hexdigest(), 'signature': {k:v for k,v in signature.items() if v != 'constexpr'}, 'scratch_pointer_arguments': 2}
         print(f'AOT artifact ready in {time.perf_counter()-started:.2f}s: {key} ({len(binary)} bytes)', flush=True)
 (output / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
