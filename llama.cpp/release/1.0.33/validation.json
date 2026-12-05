@@ -1,0 +1,52 @@
+{
+  "version": "1.0.33",
+  "cuda_architecture_tested": "SM120",
+  "cuda132_fix": "CUDA 13.2 builds: IQ1_S / IQ2_S / IQ3_S MMVQ dot products without __restrict__, MMQ tile loaders with their inner loop rolled (WGP_IQ_RESTRICT / WGP_IQ_UNROLL, vecdotq.cuh); other toolkits compile the original code. Linux CUDA 13 wheel: these formats now within 0.5-1 % of float64 at 1 to 512 rows (earlier releases: up to 200 % error); 512-row MMQ 13-21 % slower than the CUDA 12.8 build, 1-8 rows unchanged",
+  "wheels": [
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch210cu130py311-cp311-cp311-linux_x86_64.whl",
+      "size": 312406854,
+      "sha256": "edf88808f4899ba7927611932ece4f24f4464eb95b77ae21aab35f98494d0ab1",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.32, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths",
+      "compatibility": "726 outputs bit-identical to 1.0.32; the 144 IQ1_S / IQ2_S / IQ3_S outputs changed on purpose (1.0.32 was wrong on this wheel)",
+      "new_tests": "test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch210cu130py311-cp311-cp311-win_amd64.whl",
+      "size": 306258933,
+      "sha256": "15aa18931cc2ff831e9359b9c26ef636b33e1bae425f69e952be6cab3a9cfa52",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.32, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths",
+      "compatibility": "870 outputs bit-identical to 1.0.32",
+      "new_tests": "test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch213rocm100py312-cp312-cp312-linux_x86_64.whl",
+      "size": 41226022,
+      "sha256": "35cf48e2c151588aaa3d335b6a548f93da793d3f8aea1b0f2af5dcd69ff2df26",
+      "validation": "imported in its PyTorch 2.13+rocm10.0.0 environment; new entry points present (routed library exports iq_exact_forward); not executed on AMD hardware",
+      "routed_library": "C++ runtime linked statically: NEEDED libamdhip64, libm, libc only; highest symbol GLIBC_2.17"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch213rocm100py312-cp312-cp312-win_amd64.whl",
+      "size": 36957957,
+      "sha256": "1010046534b67c1921f8dd24aabf1c410b9c33957c79e3d9be813b44bec9f49b",
+      "validation": "imported in its PyTorch 2.13+rocm10.0.0 environment; new entry points present (routed library exports iq_exact_forward); not executed on AMD hardware"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch271cu128py310-cp310-cp310-linux_x86_64.whl",
+      "size": 487081161,
+      "sha256": "52a3044736e25e708c57023d009fc409c09175e5d3b577682ca9f368b9e58bf2",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.32, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths",
+      "compatibility": "870 outputs bit-identical to 1.0.32",
+      "new_tests": "test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.33+torch271cu128py310-cp310-cp310-win_amd64.whl",
+      "size": 475391907,
+      "sha256": "cd066ad007aa9f2768aaec3fd51eae8545e29f1b982edef09a5af947696a11c9",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.32, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths",
+      "compatibility": "870 outputs bit-identical to 1.0.32",
+      "new_tests": "test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    }
+  ]
+}

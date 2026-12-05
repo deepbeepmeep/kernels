@@ -41,6 +41,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--save', type=Path)
     parser.add_argument('--compare', type=Path)
+    parser.add_argument('--changed', default='', help='comma-separated formats whose outputs a fix changed on purpose: their entries are skipped')
     args = parser.parse_args()
     outputs = snapshot()
     if args.save:
@@ -48,6 +49,9 @@ if __name__ == '__main__':
     if args.compare:
         baseline = torch.load(args.compare, map_location='cpu', weights_only=True)
         assert outputs.keys() == baseline.keys()
+        changed = tuple(f + '/' for f in args.changed.split(',') if f)
+        skipped = [key for key in outputs if key.startswith(changed)] if changed else []
         for key, value in outputs.items():
-            torch.testing.assert_close(value, baseline[key], rtol=0, atol=0, msg=key)
-        print(f'PASS: {len(outputs)} existing-qtype outputs are bit-identical.')
+            if key not in skipped:
+                torch.testing.assert_close(value, baseline[key], rtol=0, atol=0, msg=key)
+        print(f'PASS: {len(outputs) - len(skipped)} existing-qtype outputs are bit-identical' + (f'; {len(skipped)} outputs of {args.changed} skipped (changed on purpose).' if skipped else '.'))

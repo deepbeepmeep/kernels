@@ -19,7 +19,12 @@ at::Tensor gguf_cuda_linear(
     at::Tensor input,
     c10::optional<at::Tensor> bias,
     const std::string & output_dtype_name,
-    const std::string & linear_mode_name, bool fused_output = false, bool silu_mul = false);
+    const std::string & linear_mode_name, bool fused_output = false, bool silu_mul = false, c10::optional<at::Tensor> prequantized = c10::nullopt);
+
+at::Tensor gguf_cuda_quantize_mmvq(at::Tensor input, int64_t in_features);
+
+at::Tensor gguf_cuda_linear_swiglu(at::Tensor raw_up, at::Tensor raw_gate, const std::string & qtype_name, std::vector<int64_t> tensor_shape, at::Tensor input,
+                                   const std::string & output_dtype_name, c10::optional<at::Tensor> prequantized);
 
 at::Tensor gguf_cuda_embedding(
     at::Tensor raw_weight,

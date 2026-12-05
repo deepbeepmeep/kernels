@@ -307,7 +307,7 @@ def supports_linear_layout(qtype_name, tensor_shape, device, output_dtype):
     return _packed.supports(qtype_name, device, output_dtype)
 
 
-def linear(raw_weight: torch.Tensor, qtype_name: str, tensor_shape, input_tensor: torch.Tensor, bias: torch.Tensor | None, output_dtype: torch.dtype, *, fused_output=False, silu_mul=False):
+def linear(raw_weight: torch.Tensor, qtype_name: str, tensor_shape, input_tensor: torch.Tensor, bias: torch.Tensor | None, output_dtype: torch.dtype, *, fused_output=False, silu_mul=False, prequantized=None):
     if len(tensor_shape) != 2:
         raise ValueError('GGUF linear requires a two-dimensional weight shape.')
     mode = _linear_mode()
@@ -339,9 +339,31 @@ def linear(raw_weight: torch.Tensor, qtype_name: str, tensor_shape, input_tensor
             if fused_output:
                 return _last_rows_apart(lambda raw, shape, part: _C.linear(raw, qtype_name, shape, input_tensor, part, dtype_name, mode, True, False), raw_weight, qtype_name, tensor_shape, bias)
             return _last_rows_apart(lambda raw, shape, part: _C.linear(raw, qtype_name, shape, input_tensor, part, dtype_name, mode), raw_weight, qtype_name, tensor_shape, bias)
-    if fused_output or silu_mul:
-        return _C.linear(raw_weight, qtype_name, list(tensor_shape), input_tensor, bias, dtype_name, mode, fused_output, silu_mul)
+    if fused_output or silu_mul:  # prequantized: quantize_mmvq(input_tensor, ...), read where the MMVQ dispatch serves the call
+        return _C.linear(raw_weight, qtype_name, list(tensor_shape), input_tensor, bias, dtype_name, mode, fused_output, silu_mul, None if silu_mul else prequantized)
     return _C.linear(raw_weight, qtype_name, list(tensor_shape), input_tensor, bias, dtype_name, mode)
+
+
+def has_quantize_mmvq() -> bool:
+    """Whether linears sharing an input can share its Q8_1 activations (quantize_mmvq, linear's prequantized)."""
+    return hasattr(_C, "quantize_mmvq")
+
+
+def quantize_mmvq(input_tensor: torch.Tensor, in_features: int) -> torch.Tensor:
+    """The Q8_1 activations MMVQ reads for input rows [..., in_features], quantized once for linears sharing the input: pass them as linear(..., fused_output=True,
+    prequantized=...). Bit-identical to each call quantizing its own input."""
+    return _C.quantize_mmvq(input_tensor, int(in_features))
+
+
+def linear_swiglu_supported(qtype_name: str, rows: int, device_index: int) -> bool:
+    """Whether linear_swiglu serves these rows of this format: 1 to 4 rows of a format the MMVQ dispatch serves (not Q4_K / PTQ1_0, taken to tensor cores)."""
+    return hasattr(_C, "linear_swiglu") and 1 <= rows <= 4 and qtype_name not in ("Q4_K", "PTQ1_0") and supports_linear_fusions(qtype_name, rows, device_index)
+
+
+def linear_swiglu(raw_up: torch.Tensor, raw_gate: torch.Tensor, qtype_name: str, tensor_shape, input_tensor: torch.Tensor, output_dtype: torch.dtype, prequantized=None) -> torch.Tensor:
+    """up . x * silu(gate . x) of two GGUF weights of one format and shape in one MMVQ launch (ggml's SwiGLU fusion: float32 products, one rounding to output_dtype).
+    Each row computed as alone (MMVQ's split of 1 to 4 rows). prequantized: quantize_mmvq(input_tensor, ...)."""
+    return _C.linear_swiglu(raw_up, raw_gate, qtype_name, list(tensor_shape), input_tensor, str(output_dtype).replace("torch.", ""), prequantized)
 
 
 def linear_chunked_supported(qtype_name: str, tensor_shape, output_dtype: torch.dtype, biased: bool, device_index: int) -> bool:

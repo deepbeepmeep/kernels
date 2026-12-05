@@ -930,7 +930,18 @@ static void mul_mat_vec_q_switch_fusion(
         }
     }
 
-    GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst=1");
+    if constexpr (c_ncols_dst <= 4) {  // WanGP: a gate fusion of 2 to 4 rows (speculative verification), where MMVQ sums each row as it sums one row
+        if (has_fusion) {
+            const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
+            ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, true, small_k, halve_iters, dst_t, rows4, invariant>, launch_params,
+                 vx, vy, ids, fusion, dst, ncols_x, nchannels_y, stride_row_x, stride_col_y, stride_col_dst,
+                 channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
+                 sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
+            return;
+        }
+    }
+
+    GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst <= 4");
 
     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
     ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, dst_t, rows4, invariant>, launch_params,
@@ -1452,6 +1463,28 @@ void ggml_cuda_op_mul_mat_vec_q(
 
 // Typed output: identical architecture dispatch and FP32 accumulation,
 // with the same final FP16/BF16 rounding performed in the output store.
+// WanGP: up . x times silu(gate . x) in one launch (ggml's SwiGLU fusion), 1 to 4 tokens: F32, F16 or BF16 output.
+void ggml_cuda_mmvq_swiglu(const void * up, const void * gate, ggml_type type, const void * quantized,
+                           void * output, ggml_type output_type, int columns, int rows, int tokens, int padded_columns, cudaStream_t stream) {
+    GGML_ASSERT(tokens >= 1 && tokens <= 4);
+    ggml_cuda_mm_fusion_args_device fusion{};
+    fusion.gate = gate;
+    fusion.glu_op = GGML_GLU_OP_SWIGLU;
+    const int row_stride = columns / ggml_blck_size(type);
+    const int input_stride = padded_columns / QK8_1;
+    if (output_type == GGML_TYPE_F32) {
+        mul_mat_vec_q_switch_type(up, type, quantized, nullptr, fusion, static_cast<float *>(output),
+            columns, rows, tokens, row_stride, input_stride, rows, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, stream);
+    } else if (output_type == GGML_TYPE_F16) {
+        mul_mat_vec_q_switch_type(up, type, quantized, nullptr, fusion, static_cast<half *>(output),
+            columns, rows, tokens, row_stride, input_stride, rows, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, stream);
+    } else {
+        GGML_ASSERT(output_type == GGML_TYPE_BF16);
+        mul_mat_vec_q_switch_type(up, type, quantized, nullptr, fusion, static_cast<nv_bfloat16 *>(output),
+            columns, rows, tokens, row_stride, input_stride, rows, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, stream);
+    }
+}
+
 void ggml_cuda_mmvq_typed(const void * weights, ggml_type type, const void * quantized,
                          void * output, ggml_type output_type, int columns, int rows,
                          int tokens, int padded_columns, cudaStream_t stream) {

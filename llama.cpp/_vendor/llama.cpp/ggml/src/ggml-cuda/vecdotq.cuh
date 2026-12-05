@@ -2,6 +2,17 @@
 
 #include "common.cuh"
 
+// WanGP: CUDA 13.2 compiles ggml's IQ1_S / IQ2_S / IQ3_S kernels wrongly (sm_120, checked against CUDA 12.8 and 13.1 on the same data):
+// the dot products of MMVQ with __restrict__ parameters give wrong sums, and the MMQ tile loaders lose an iteration of their unrolled
+// inner loop. From CUDA 13.2 on, these functions take plain pointers and their loaders keep that loop rolled; other compilers unchanged.
+#if defined(__CUDACC_VER_MAJOR__) && (__CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__ >= 1302)
+#define WGP_IQ_RESTRICT
+#define WGP_IQ_UNROLL _Pragma("unroll 1")
+#else
+#define WGP_IQ_RESTRICT __restrict__
+#define WGP_IQ_UNROLL _Pragma("unroll")
+#endif
+
 #include <cstdint>
 
 static __device__ __forceinline__ int get_int_b1(const void * x, const int & i32) {
@@ -1211,7 +1222,7 @@ static __device__ __forceinline__ float vec_dot_iq2_xs_q8_1(
 #define VDR_IQ2_S_Q8_1_MMQ  2
 
 static __device__ __forceinline__ float vec_dot_iq2_s_q8_1(
-    const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
+    const void * WGP_IQ_RESTRICT vbq, const block_q8_1 * WGP_IQ_RESTRICT bq8_1, const int & kbx, const int & iqs) {
 
     const block_iq2_s * bq2 = (const block_iq2_s *) vbq + kbx;
 
@@ -1298,7 +1309,7 @@ static __device__ __forceinline__ float vec_dot_iq3_xxs_q8_1(
 
 // TODO: don't use lookup table for signs
 static __device__ __forceinline__ float vec_dot_iq3_s_q8_1(
-    const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
+    const void * WGP_IQ_RESTRICT vbq, const block_q8_1 * WGP_IQ_RESTRICT bq8_1, const int & kbx, const int & iqs) {
 
     const block_iq3_s * bq3 = (const block_iq3_s *) vbq + kbx;
 
@@ -1340,7 +1351,7 @@ static __device__ __forceinline__ float vec_dot_iq3_s_q8_1(
 #define VDR_IQ1_S_Q8_1_MMQ  1
 
 static __device__ __forceinline__ float vec_dot_iq1_s_q8_1(
-    const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
+    const void * WGP_IQ_RESTRICT vbq, const block_q8_1 * WGP_IQ_RESTRICT bq8_1, const int & kbx, const int & iqs) {
     const block_iq1_s * bq1 = (const block_iq1_s *) vbq + kbx;
 
     const int       qs_packed = get_int_b2(bq1->qs, iqs);
@@ -1373,7 +1384,7 @@ static __device__ __forceinline__ float vec_dot_iq1_s_q8_1(
 #define VDR_IQ1_M_Q8_1_MMQ  1
 
 static __device__ __forceinline__ float vec_dot_iq1_m_q8_1(
-    const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
+    const void * WGP_IQ_RESTRICT vbq, const block_q8_1 * WGP_IQ_RESTRICT bq8_1, const int & kbx, const int & iqs) {
 
     const block_iq1_m * bq1 = (const block_iq1_m *) vbq + kbx;
 

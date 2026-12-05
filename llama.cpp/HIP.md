@@ -74,6 +74,7 @@ SDK=<environment>/lib/python3.12/site-packages/_rocm_sdk_devel
 export ROCM_HOME=$SDK HIP_PATH=$SDK PYTORCH_ROCM_ARCH='gfx1100;gfx1101;gfx1102;gfx1103;gfx1200;gfx1201'
 export CC=$T/bin/x86_64-conda-linux-gnu-g++ CXX=$T/bin/x86_64-conda-linux-gnu-g++ LDSHARED="$T/bin/x86_64-conda-linux-gnu-g++ -shared"
 export LLAMACPP_GGUF_HIP_EXTRA_FLAGS="--sysroot=$T/x86_64-conda-linux-gnu/sysroot -nostdinc++ -isystem $G/include/c++ -isystem $G/include/c++/x86_64-conda-linux-gnu -isystem $G/include/c++/backward"
+export LLAMACPP_GGUF_HIP_LINK_FLAGS="-L$G"  # the routed library links libstdc++ and libgcc statically: their archives sit beside GCC, outside the sysroot
 export PATH=$SDK/bin:$SDK/lib/llvm/bin:<environment>/bin:$PATH
 python setup.py bdist_wheel --dist-dir <dist>
 ```

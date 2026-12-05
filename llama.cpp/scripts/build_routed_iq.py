@@ -30,9 +30,10 @@ def build(compiler, output, archs):
         args += ["-x", "hip", "-DGGML_USE_HIP", "-DHIPBLAS_V2", f"--rocm-path={sdk}",
                  f"--rocm-device-lib-path={sdk / 'lib/llvm/amdgcn/bitcode'}",
                  *[f"--offload-arch={a}" for a in targets]]
-        if os.name != "nt":
-            args.extend(["-fPIC", "-fvisibility=hidden"])
+        if os.name != "nt":  # the C++ runtime linked in and hidden, as the wheel's other libraries do not ship it: no libstdc++ / libgcc_s of the build machine needed
+            args.extend(["-fPIC", "-fvisibility=hidden", "-static-libstdc++", "-static-libgcc", "-Wl,--exclude-libs,ALL"])
         args += shlex.split(os.environ.get("LLAMACPP_GGUF_HIP_EXTRA_FLAGS", ""))
+        args += shlex.split(os.environ.get("LLAMACPP_GGUF_HIP_LINK_FLAGS", ""))  # e.g. -L<the GCC library folder> when a sysroot hides it
     output = output.resolve()
     output.parent.mkdir(exist_ok=True, parents=True)
     args.extend([*["-I" + str(p) for p in includes], str(root / "csrc/routed_iq.cu"), "-o", str(output)])

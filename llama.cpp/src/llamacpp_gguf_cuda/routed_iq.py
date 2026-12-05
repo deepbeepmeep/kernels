@@ -15,6 +15,10 @@ import torch
 
 GATE_TYPES = (16, 17, 18, 19, 22, 29)
 DOWN_TYPES = (20, 42)
+ROLE_TYPES = (8, 12, 13, 14, 23)  # Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS: gate / up or down rows (iq_rows_role), with the plain SwiGLU or capped
+BLOCK_VALUES = {8: 32, 12: 256, 13: 256, 14: 256, 20: 32, 23: 256, 42: 64}  # values per quantization block of the down formats
+PRECISE_TYPES = (8, 12, 13, 14, 23)  # forward_precise: Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS
+PRECISE_WARPS = (4, 1)  # forward_precise: warps (rows) per block of the gate / up kernel, rows per block of the down kernel (topk warps each); results do not depend on them
 
 
 @cache
@@ -24,12 +28,50 @@ def _library():
     lib.iq_pack.argtypes = [pointer, pointer, integer, integer, pointer]
     lib.iq_rows.argtypes = [pointer] * 6 + [integer] * 6 + [ctypes.c_float] * 2 + [pointer]
     lib.iq_grouped_gate.argtypes = [pointer] * 6 + [integer] * 6 + [ctypes.c_float] * 2 + [pointer]
+    if hasattr(lib, "iq_rows_role"):
+        lib.iq_rows_role.argtypes = [pointer] * 6 + [integer] * 7 + [ctypes.c_float] * 2 + [pointer]
+    if hasattr(lib, "iq_exact_forward"):
+        lib.iq_exact_forward.argtypes = [pointer, integer] + [pointer] * 5 + [integer] * 8 + [pointer]
     return lib
 
 
 def require_native():
     """Load the wheel's routed expert library, reporting a loader error immediately."""
     _library()
+
+
+def supported_precise(types):
+    """Whether forward_precise computes experts of these (gate, up, down) ggml types."""
+    gate, up, down = types
+    return gate == up and gate in PRECISE_TYPES and down in PRECISE_TYPES and hasattr(_library(), "iq_exact_forward")
+
+
+def forward_precise(x, ids, probabilities, pointers, intermediate, types, out=None, mid=None, warps=PRECISE_WARPS):
+    """The routed experts with float32 activations (each weight decoded to float32 by ggml's dequantization, float32 products and sums): float32 [tokens, hidden].
+    x BF16 or float32 [tokens, hidden], ids [tokens, topk], probabilities [tokens, topk], pointers int64 [experts, 3] (zero: an expert computed elsewhere, which adds
+    nothing). Each row's result depends only on its own token. No host read: graph-safe."""
+    tokens, hidden = x.shape
+    topk = ids.shape[-1]
+    if x.dtype not in (torch.bfloat16, torch.float32):
+        x = x.float()
+    x = x.contiguous()
+    ids = ids.to(device=x.device, dtype=torch.int32).contiguous()
+    probabilities = probabilities.to(device=x.device, dtype=torch.float32).contiguous()
+    mid = torch.empty((tokens * topk, intermediate), device=x.device, dtype=torch.float32) if mid is None else mid
+    out = torch.empty((tokens, hidden), device=x.device, dtype=torch.float32) if out is None else out
+    if x.data_ptr() % 16 or mid.data_ptr() % 16 or (hidden * x.element_size()) % 16 or not mid.is_contiguous() or not out.is_contiguous():
+        raise ValueError("forward_precise reads the activations and the scratch by 16 bytes: 16-byte aligned contiguous rows")
+    stream = torch.cuda.current_stream(x.device).cuda_stream
+    _check(_library().iq_exact_forward(x.data_ptr(), int(x.dtype == torch.bfloat16), ids.data_ptr(), probabilities.data_ptr(), pointers.data_ptr(), mid.data_ptr(), out.data_ptr(),
+                                       tokens, hidden, intermediate, topk, types[0], types[2], *warps, stream))
+    return out
+
+
+def supported(types):
+    """Whether the library computes experts of these (gate, up, down) ggml types: gate and up of one format."""
+    gate, up, down = types
+    roles = hasattr(_library(), "iq_rows_role")
+    return gate == up and (gate in GATE_TYPES or roles and gate in ROLE_TYPES) and (down in DOWN_TYPES or roles and down in ROLE_TYPES)
 
 
 def _check(status):
@@ -67,15 +109,17 @@ class _Pass:
     def __init__(self, x, ids, probs, intermediate, types, caps, mid, zero, grouped=False, use_matrix=False):
         if x.device.type != "cuda" or x.ndim != 2 or ids.ndim != 2 or x.shape[0] != ids.shape[0] or ids.shape != probs.shape:
             raise ValueError("Expected GPU activations [tokens, hidden] and matching routing IDs and probabilities [tokens, topk]")
-        if len(caps) != 2 or min(caps) <= 0:
+        if caps is None:
+            caps = (0.0, 0.0)  # the plain SwiGLU
+        elif len(caps) != 2 or min(caps) <= 0:
             raise ValueError("Gate and up caps must be positive")
         self.tokens, self.hidden = x.shape
         self.topk = ids.shape[1]
         self.count = self.tokens * self.topk
         self.intermediate, self.types, self.caps = intermediate, types, caps
-        if types[0] != types[1] or types[0] not in GATE_TYPES or types[2] not in DOWN_TYPES:
+        if not supported(types):
             raise ValueError(f"Unsupported routed IQ formats {types}")
-        if self.hidden % 256 or intermediate % (32 if types[2] == 20 else 64):
+        if self.hidden % 256 or intermediate % BLOCK_VALUES[types[2]]:
             raise ValueError("Routed IQ rows must contain whole quantization blocks")
         self.ids = ids.to(device=x.device, dtype=torch.int32).contiguous()
         self.probs = probs.to(device=x.device, dtype=torch.float32).contiguous()
@@ -97,13 +141,18 @@ class _Pass:
         ptr = pairs.data_ptr() if pairs is not None else 0
         gate, _, down = self.types
         common = (ids, ptr, table, probs)
-        if tiles is None:
+        if tiles is None and gate in ROLE_TYPES:
+            _check(_library().iq_rows_role(self.x.data_ptr(), *common, self.mid.data_ptr(), count, self.hidden, self.intermediate, self.topk, gate, self.widths[0], 1, *self.caps, self.stream))
+        elif tiles is None:
             _check(_library().iq_rows(self.x.data_ptr(), *common, self.mid.data_ptr(), count, self.hidden, self.intermediate, self.topk, gate, self.widths[0], *self.caps, self.stream))
         else:
             _check(_library().iq_grouped_gate(self.half_input.data_ptr(), ids, ptr, tiles.data_ptr(), table, self.mid.data_ptr(),
                                               first, len(tiles), self.hidden, self.intermediate, self.topk, gate, *self.caps, self.stream))
         mid = _pack(self.mid[:count], self.stream)
-        _check(_library().iq_rows(mid.data_ptr(), *common, self.parts.data_ptr(), count, self.intermediate, self.hidden, self.topk, down, self.widths[1], 0., 0., self.stream))
+        if down in ROLE_TYPES:
+            _check(_library().iq_rows_role(mid.data_ptr(), *common, self.parts.data_ptr(), count, self.intermediate, self.hidden, self.topk, down, self.widths[1], 0, 0., 0., self.stream))
+        else:
+            _check(_library().iq_rows(mid.data_ptr(), *common, self.parts.data_ptr(), count, self.intermediate, self.hidden, self.topk, down, self.widths[1], 0., 0., self.stream))
 
     def finish(self, out=None):
         return torch.sum(self.parts.view(self.tokens, self.topk, self.hidden), dim=1, out=out)
@@ -123,7 +172,7 @@ class GroupedPass(_Pass):
         # A nearly empty matrix tile loses to packed dots. At the production
         # widths on SM120 the crossover is 16-32 routed pairs per expert.
         wave_matrix = bool(torch.version.hip) or torch.cuda.get_device_capability(x.device)[0] >= 7
-        use_matrix = wave_matrix and intermediate % 32 == 0 and flat.size >= 24 * max(1, len(order))
+        use_matrix = wave_matrix and intermediate % 32 == 0 and flat.size >= 24 * max(1, len(order)) and types[0] in GATE_TYPES  # the matrix kernel decodes IQ tiles
         super().__init__(x, ids, probabilities, intermediate, types, caps, None, zero or (flat < 0).any(),
                          grouped=True, use_matrix=use_matrix)
         sorted_pairs = np.argsort(flat, kind="stable")

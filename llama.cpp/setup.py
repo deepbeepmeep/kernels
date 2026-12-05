@@ -76,7 +76,7 @@ from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 ROOT = Path(__file__).resolve().parent
 CSRC = Path("csrc")
 GGML = Path("_vendor") / "llama.cpp" / "ggml"
-BASE_VERSION = "1.0.32"
+BASE_VERSION = "1.0.33"
 VERSION_SUFFIX = os.environ.get("LLAMACPP_GGUF_CUDA_VERSION_SUFFIX", "").strip()
 PACKAGE_VERSION = BASE_VERSION + VERSION_SUFFIX
 PACKAGE_DESCRIPTION = os.environ.get("LLAMACPP_GGUF_CUDA_DESCRIPTION", "Reusable GGUF CUDA kernels built from llama.cpp CUDA code paths.")
@@ -201,7 +201,11 @@ class PortableBuildExtension(BuildExtension):
                 if hasattr(self.compiler, name):
                     setattr(self.compiler, name, [flag for flag in getattr(self.compiler, name) if not flag.startswith("-Wl,-rpath,")])
         super().build_extensions()
-        from scripts.build_routed_iq import build
+        import importlib.util  # by file: pip's build hook leaves the source tree off the path, and an installed package named scripts may shadow it
+        spec = importlib.util.spec_from_file_location("build_routed_iq", Path(__file__).resolve().parent / "scripts" / "build_routed_iq.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        build = module.build
         binary = "routed_iq.dll" if os.name == "nt" else "librouted_iq.so"
         package = Path(self.get_ext_fullpath("llamacpp_gguf_cuda._C")).parent
         nvcc = Path(os.environ["CUDA_HOME"]) / "bin" / ("nvcc.exe" if os.name == "nt" else "nvcc")

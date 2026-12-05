@@ -32,8 +32,14 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         pybind11::arg("output_dtype_name"),
         pybind11::arg("linear_mode_name") = "auto",
         pybind11::arg("fused_output") = false,
-        pybind11::arg("silu_mul") = false
+        pybind11::arg("silu_mul") = false,
+        pybind11::arg("prequantized") = pybind11::none()
     );
+    m.def("quantize_mmvq", &gguf_cuda_quantize_mmvq, "The Q8_1 activations MMVQ reads, quantized once for linears sharing an input (linear's prequantized).",
+        pybind11::arg("input"), pybind11::arg("in_features"));
+    m.def("linear_swiglu", &gguf_cuda_linear_swiglu, "up . x * silu(gate . x) of two GGUF weights in one MMVQ launch, 1 to 4 rows.",
+        pybind11::arg("raw_up"), pybind11::arg("raw_gate"), pybind11::arg("qtype_name"), pybind11::arg("tensor_shape"), pybind11::arg("input"),
+        pybind11::arg("output_dtype_name"), pybind11::arg("prequantized") = pybind11::none());
     m.def("set_mmvq_row_invariant", &ggml_cuda_set_mmvq_row_invariant, "MMVQ at 2-8 rows: each row summed as when computed alone (off by default; captured CUDA graphs keep their setting).");
     m.def("mmvq_row_invariant", &ggml_cuda_mmvq_row_invariant, "Whether MMVQ at 2-8 rows is row-invariant.");
     m.def("embedding", &gguf_cuda_embedding, "GGUF embedding lookup using CUDA row dequantization.");

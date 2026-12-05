@@ -709,7 +709,9 @@ bool gguf_cuda_mmq_typed_output(ggml_type type, int64_t in_features, int cc, at:
 #endif
 }
 
-at::Tensor run_linear_cuda(at::Tensor raw_weight, ggml_type type, std::vector<int64_t> tensor_shape, at::Tensor input_2d, at::ScalarType output_dtype = at::kFloat, bool silu_mul = false) {
+// prequantized: the Q8_1 activations of input_2d (gguf_cuda_quantize_mmvq), shared by linears of one input; read by the MMVQ dispatch only (bit-identical to quantizing here).
+at::Tensor run_linear_cuda(at::Tensor raw_weight, ggml_type type, std::vector<int64_t> tensor_shape, at::Tensor input_2d, at::ScalarType output_dtype = at::kFloat, bool silu_mul = false,
+                           const at::Tensor * prequantized = nullptr) {
     const int64_t out_features = tensor_shape.at(0);
     const int64_t in_features = tensor_shape.at(1);
     TORCH_CHECK(input_2d.dim() == 2, "Expected 2D input matrix");
@@ -747,19 +749,26 @@ at::Tensor run_linear_cuda(at::Tensor raw_weight, ggml_type type, std::vector<in
         // Decode and short speculative batches are matrix-vector workloads.
         // Use llama.cpp's portable, architecture-aware dispatch for these rows.
         const size_t q8_bytes = batch_rows * padded_row * sizeof(block_q8_1) / QK8_1;
-        at::Tensor quantized_input = at::empty({static_cast<int64_t>(q8_bytes)}, input.options().dtype(at::kByte));
-        switch (input.scalar_type()) {
-            case at::kFloat:
-                quantize_mmvq_q8_1_typed_cuda(input.data_ptr<float>(), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
-                break;
-            case at::kHalf:
-                quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const half *>(input.data_ptr<at::Half>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
-                break;
-            case at::kBFloat16:
-                quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const nv_bfloat16 *>(input.data_ptr<at::BFloat16>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
-                break;
-            default:
-                TORCH_CHECK(false, "Unsupported GGUF CUDA input dtype for linear: ", input.scalar_type());
+        at::Tensor quantized_input;
+        if (prequantized != nullptr) {
+            TORCH_CHECK(!silu_mul && prequantized->scalar_type() == at::kByte && prequantized->device() == input.device() && prequantized->numel() == static_cast<int64_t>(q8_bytes),
+                "The prequantized activations do not match the input");
+            quantized_input = *prequantized;
+        } else {
+            quantized_input = at::empty({static_cast<int64_t>(q8_bytes)}, input.options().dtype(at::kByte));
+            switch (input.scalar_type()) {
+                case at::kFloat:
+                    quantize_mmvq_q8_1_typed_cuda(input.data_ptr<float>(), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
+                    break;
+                case at::kHalf:
+                    quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const half *>(input.data_ptr<at::Half>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
+                    break;
+                case at::kBFloat16:
+                    quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const nv_bfloat16 *>(input.data_ptr<at::BFloat16>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, silu_mul);
+                    break;
+                default:
+                    TORCH_CHECK(false, "Unsupported GGUF CUDA input dtype for linear: ", input.scalar_type());
+            }
         }
         if (output_dtype == at::kFloat) {
             // The prequantized MMVQ entry point uses only src1's shape, not its data.
@@ -1367,7 +1376,7 @@ at::Tensor gguf_cuda_linear(
     at::Tensor input,
     c10::optional<at::Tensor> bias,
     const std::string & output_dtype_name,
-    const std::string & linear_mode_name, bool fused_output, bool silu_mul) {
+    const std::string & linear_mode_name, bool fused_output, bool silu_mul, c10::optional<at::Tensor> prequantized) {
     TORCH_CHECK(tensor_shape.size() == 2, "GGUF CUDA linear expects a 2D tensor shape");
     check_cuda_tensor(raw_weight, "raw_weight");
     check_cuda_tensor(input, "input");
@@ -1399,7 +1408,7 @@ at::Tensor gguf_cuda_linear(
         TORCH_CHECK(input.scalar_type() == at::kHalf || input.scalar_type() == at::kBFloat16 || input.scalar_type() == at::kFloat, "Unsupported fused input dtype");
         TORCH_CHECK(tensor_shape[0] > 0 && tensor_shape[1] > 0 && tensor_shape[1] % ggml_blck_size(type) == 0, "Invalid packed matrix shape");
         TORCH_CHECK(raw_weight.scalar_type() == at::kByte && raw_weight.is_contiguous() && raw_weight.numel() == tensor_shape[0] * (tensor_shape[1] / ggml_blck_size(type)) * ggml_type_size(type), "Invalid packed weight layout");
-        output = run_linear_cuda(raw_weight, type, tensor_shape, input_2d, output_dtype, silu_mul);
+        output = run_linear_cuda(raw_weight, type, tensor_shape, input_2d, output_dtype, silu_mul, prequantized.has_value() ? &*prequantized : nullptr);
     } else {
         // MMQ rows (beyond the MMVQ batch sizes) write a BF16 output themselves where the kernels support it
         const bool typed = use_mmq && gguf_cuda_mmq_typed_output(type, tensor_shape[1], cc, output_dtype) && !ggml_cuda_should_use_mmvq(type, cc, input_2d.size(0));
@@ -1413,6 +1422,71 @@ at::Tensor gguf_cuda_linear(
     std::vector<int64_t> output_shape(input.sizes().begin(), input.sizes().end() - 1);
     output_shape.push_back(tensor_shape.at(0));
     return output.reshape(output_shape);
+}
+
+// up . x * silu(gate . x) of two GGUF weights of one format and shape in one MMVQ launch (ggml's SwiGLU fusion), 1 to 4 input rows, the formats MMVQ serves
+// (not Q4_K / PTQ1_0, which short batches take to tensor cores). prequantized: gguf_cuda_quantize_mmvq of the input.
+at::Tensor gguf_cuda_linear_swiglu(at::Tensor raw_up, at::Tensor raw_gate, const std::string & qtype_name, std::vector<int64_t> tensor_shape, at::Tensor input,
+                                   const std::string & output_dtype_name, c10::optional<at::Tensor> prequantized) {
+    TORCH_CHECK(tensor_shape.size() == 2, "GGUF CUDA linear expects a 2D tensor shape");
+    check_cuda_tensor(raw_up, "raw_up");
+    check_cuda_tensor(raw_gate, "raw_gate");
+    check_cuda_tensor(input, "input");
+    const at::cuda::CUDAGuard guard(input.device());
+    const ggml_type type = ggml_type_from_qtype_name(qtype_name);
+    const int64_t out_features = tensor_shape[0], in_features = tensor_shape[1];
+    at::Tensor input_2d = input.reshape({-1, in_features});
+    if (!input_2d.is_contiguous()) {
+        input_2d = input_2d.contiguous();
+    }
+    const int64_t rows = input_2d.size(0);
+    const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+    TORCH_CHECK(rows >= 1 && rows <= 4 && type != GGML_TYPE_Q4_K && type != GGML_TYPE_PTQ1_0 && ggml_cuda_should_use_mmvq(type, cc, rows), "SwiGLU linear: 1 to 4 rows of an MMVQ format");
+    const size_t weight_bytes = static_cast<size_t>(out_features) * (in_features / ggml_blck_size(type)) * ggml_type_size(type);
+    TORCH_CHECK(raw_up.numel() * raw_up.element_size() == static_cast<int64_t>(weight_bytes) && raw_gate.numel() * raw_gate.element_size() == static_cast<int64_t>(weight_bytes), "SwiGLU linear: weights of the shape");
+    const at::ScalarType output_dtype = scalar_type_from_name(output_dtype_name);
+    const int64_t padded_row = GGML_PAD(in_features, MATRIX_ROW_PADDING);
+    const size_t q8_bytes = rows * padded_row * sizeof(block_q8_1) / QK8_1;
+    at::Tensor quantized_input = prequantized.has_value() ? *prequantized : gguf_cuda_quantize_mmvq(input_2d, in_features);
+    TORCH_CHECK(quantized_input.numel() == static_cast<int64_t>(q8_bytes), "The prequantized activations do not match the input");
+    at::Tensor output = at::empty({rows, out_features}, input_2d.options().dtype(output_dtype));
+    cudaStream_t stream = at::cuda::getCurrentCUDAStream(input_2d.device().index()).stream();
+    ggml_cuda_mmvq_swiglu(raw_up.data_ptr(), raw_gate.data_ptr(), type, quantized_input.data_ptr(), output.data_ptr(),
+        output_dtype == at::kFloat ? GGML_TYPE_F32 : output_dtype == at::kHalf ? GGML_TYPE_F16 : GGML_TYPE_BF16, in_features, out_features, rows, padded_row, stream);
+    CUDA_CHECK(cudaGetLastError());
+    std::vector<int64_t> output_shape(input.sizes().begin(), input.sizes().end() - 1);
+    output_shape.push_back(out_features);
+    return output.reshape(output_shape);
+}
+
+// The Q8_1 activations the MMVQ dispatch reads for input rows [rows, in_features], quantized once for linears sharing the input (linear's prequantized).
+at::Tensor gguf_cuda_quantize_mmvq(at::Tensor input, int64_t in_features) {
+    check_cuda_tensor(input, "input");
+    const at::cuda::CUDAGuard guard(input.device());
+    at::Tensor input_2d = input.reshape({-1, in_features});
+    if (!input_2d.is_contiguous()) {
+        input_2d = input_2d.contiguous();
+    }
+    const int64_t batch_rows = input_2d.size(0);
+    const int64_t padded_row = GGML_PAD(in_features, MATRIX_ROW_PADDING);
+    const size_t q8_bytes = batch_rows * padded_row * sizeof(block_q8_1) / QK8_1;
+    at::Tensor quantized_input = at::empty({static_cast<int64_t>(q8_bytes)}, input_2d.options().dtype(at::kByte));
+    cudaStream_t stream = at::cuda::getCurrentCUDAStream(input_2d.device().index()).stream();
+    switch (input_2d.scalar_type()) {
+        case at::kFloat:
+            quantize_mmvq_q8_1_typed_cuda(input_2d.data_ptr<float>(), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, false);
+            break;
+        case at::kHalf:
+            quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const half *>(input_2d.data_ptr<at::Half>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, false);
+            break;
+        case at::kBFloat16:
+            quantize_mmvq_q8_1_typed_cuda(reinterpret_cast<const nv_bfloat16 *>(input_2d.data_ptr<at::BFloat16>()), quantized_input.data_ptr(), in_features, padded_row, batch_rows, stream, false);
+            break;
+        default:
+            TORCH_CHECK(false, "Unsupported GGUF CUDA input dtype for quantize_mmvq: ", input_2d.scalar_type());
+    }
+    CUDA_CHECK(cudaGetLastError());
+    return quantized_input;
 }
 
 c10::optional<at::Tensor> gguf_cuda_linear_chunked(

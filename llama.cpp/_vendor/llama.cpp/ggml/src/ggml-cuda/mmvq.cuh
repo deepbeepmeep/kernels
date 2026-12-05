@@ -18,3 +18,4 @@ void ggml_cuda_op_mul_mat_vec_q(
     const int64_t src1_padded_row_size, cudaStream_t stream);
 
 void ggml_cuda_mmvq_typed(const void * weights, ggml_type type, const void * quantized, void * output, ggml_type output_type, int columns, int rows, int tokens, int padded_columns, cudaStream_t stream);
+void ggml_cuda_mmvq_swiglu(const void * up, const void * gate, ggml_type type, const void * quantized, void * output, ggml_type output_type, int columns, int rows, int tokens, int padded_columns, cudaStream_t stream);

@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--reference-snapshot', type=Path, help='Reuse a snapshot already generated with this stack and reference wheel.')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--checkpoint', type=Path)
+    parser.add_argument('--changed', default='', help='formats whose outputs this release changes on purpose (skipped by the bit-identity check against the reference wheel)')
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -27,11 +28,11 @@ def main():
             archive.extractall(out / folder)
     records = []
 
-    def run(name, script, arguments=(), reference=False):
+    def run(name, script, arguments=(), reference=False, pytest=False):
         env = os.environ.copy()
-        env['PYTHONPATH'] = str(out / ('reference' if reference else 'package'))
+        env['PYTHONPATH'] = os.pathsep.join(filter(None, (str(out / ('reference' if reference else 'package')), os.environ.get('VALIDATE_EXTRA_PATH'))))  # extra: test tools absent from the stack
         env['PYTHONUNBUFFERED'] = '1'
-        command = [sys.executable, str(ROOT / 'tests' / script), *map(str, arguments)]
+        command = [sys.executable, *(('-m', 'pytest', '-q', '-p', 'no:cacheprovider') if pytest else ()), str(ROOT / 'tests' / script), *map(str, arguments)]  # pytest: files of test functions
         started = time.monotonic()
         print('Validating', name, flush=True)
         with (out / f'{name}.log').open('w', encoding='utf-8') as log:
@@ -44,7 +45,7 @@ def main():
     snapshot = args.reference_snapshot.resolve() if args.reference_snapshot else out / 'old_quant_reference.pt'
     if args.reference_snapshot is None:
         run('old_quant_reference', 'test_quant_compatibility.py', ['--save', snapshot], reference=True)
-    run('old_quant_exact', 'test_quant_compatibility.py', ['--compare', snapshot])
+    run('old_quant_exact', 'test_quant_compatibility.py', ['--compare', snapshot, '--changed', args.changed])
     arguments = ['--output', out / 'standard.json']
     if args.checkpoint:
         arguments += ['--checkpoint', args.checkpoint.resolve()]
@@ -54,6 +55,8 @@ def main():
     run('prism_decode', 'test_prism_decode.py', ['--output', out / 'prism_decode.json'])
     run('linear_fusions', 'test_linear_fusions.py')
     run('linear_chunked', 'test_linear_chunked.py')
+    run('routed_iq', 'test_routed_iq.py', pytest=True)
+    run('qwen4_paths', 'test_qwen4_paths.py', pytest=True)
     report = dict(wheel=args.wheel.name, python=sys.version, checks=records, passed=True)
     (out / 'validation.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print('PASSED', args.wheel.name, flush=True)

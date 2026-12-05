@@ -57,11 +57,18 @@ IQ_DOT(IQ3_XXS, iq3_xxs, VDR_IQ3_XXS_Q8_1_MMVQ)
 #endif
 IQ_DOT(IQ4_NL, iq4_nl, VDR_IQ4_NL_Q8_1_MMVQ)
 IQ_DOT(Q2_0, q2_0, VDR_Q2_0_Q8_1_MMVQ)
+// Formats of unsloth's dynamic quantizations (Qwen4-35B-A3B UD-IQ4_XS: IQ4_XS gate/up, Q4_K down, a Q5_K drafter layer), ggml's MMVQ dot products
+IQ_DOT(IQ4_XS, iq4_xs, VDR_IQ4_XS_Q8_1_MMVQ)
+IQ_DOT(Q4_K, q4_K, VDR_Q4_K_Q8_1_MMVQ)
+IQ_DOT(Q5_K, q5_K, VDR_Q5_K_Q8_1_MMVQ)
+IQ_DOT(Q6_K, q6_K, VDR_Q6_K_Q8_1_MMVQ)
+IQ_DOT(Q8_0, q8_0, VDR_Q8_0_Q8_1_MMVQ)
 #undef IQ_DOT
 
 // The rows of a single expert share activation blocks. Each group reduces its own
 // bank row, with narrower groups for short rows. The gate and up dot products
-// reuse every activation load and a single write holds their capped activation.
+// reuse every activation load and a single write holds their capped activation
+// (a gate cap of 0: the plain SwiGLU, silu(gate) * up).
 template<ggml_type TYPE, bool GATE, int WIDTH>
 __global__ void routed_rows(const block_q8_1 * x, const int * ids, const int * pairs, const uint64_t * ptr,
                             const float * probs, float * out, int columns, int rows, int topk, float capg, float capu, int count) {
@@ -91,7 +98,7 @@ __global__ void routed_rows(const block_q8_1 * x, const int * ids, const int * p
         total = sum_lanes<WIDTH>(total);
         if constexpr (GATE) {
             up = sum_lanes<WIDTH>(up);
-            total = (capg * tanhf(total / capg)) / (1.0f + expf(-total)) * (capu * tanhf(up / capu));
+            total = capg > 0.0f ? (capg * tanhf(total / capg)) / (1.0f + expf(-total)) * (capu * tanhf(up / capu)) : total / (1.0f + expf(-total)) * up;
         } else total *= probs[pair];
     }
     if (!lane) out[int64_t(GATE ? local : pair) * rows + row] = total;
@@ -136,3 +143,27 @@ IQ_API int iq_grouped_gate(const void * x, const int * ids, const int * pairs, c
 #undef GROUP
     return (int)cudaGetLastError();
 }
+
+// iq_rows with the role given (gate: the gate / up pair into the SwiGLU; else down rows weighted by the routing probability), for the formats
+// that serve both (a model's drafter layer may store its three projections in one format). A gate cap of 0: the plain SwiGLU.
+IQ_API int iq_rows_role(const void * x, const int * ids, const int * pairs, const uint64_t * ptr, const float * probs, float * out,
+                        int count, int columns, int rows, int topk, int type, int width, int gate, float capg, float capu, cudaStream_t stream) {
+    if (!count) return 0;
+    constexpr int threads = 128;
+    const int y = count < 65535 ? count : 65535;
+    const dim3 grid((rows * width + threads - 1) / threads, y, (count - 1) / y + 1);
+#define LAUNCH(t, g, w) routed_rows<GGML_TYPE_##t, g, w><<<grid,threads,0,stream>>>((const block_q8_1 *)x,ids,pairs,ptr,probs,out,columns,rows,topk,capg,capu,count)
+#define WIDTHS(t, g) if (width == 16) { LAUNCH(t,g,16); } else if (width == 32) { LAUNCH(t,g,32); } else return -1;
+#define ROLE(t) case GGML_TYPE_##t: if (gate) { WIDTHS(t,true) } else { WIDTHS(t,false) } break;
+    switch (type) {
+        ROLE(IQ4_XS) ROLE(Q4_K) ROLE(Q5_K) ROLE(Q6_K) ROLE(Q8_0)
+        default: return -1;
+    }
+#undef ROLE
+#undef WIDTHS
+#undef LAUNCH
+    return (int)cudaGetLastError();
+}
+
+// Routed experts with float32 activations (precise)
+#include "routed_exact.cuh"

@@ -1167,7 +1167,7 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
 
         const int qh = bxi->qh[kqsx];
 
-    #pragma unroll
+    WGP_IQ_UNROLL  // WanGP: see vecdotq.cuh
         for (int l = 0; l < QR1_S/2; ++l) {
             const int grid = iq1s_grid_gpu[qs[l] | (((qh >> (3*l)) & 0x07) << 8)];
 
@@ -1360,7 +1360,7 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         const int       signs_packed_32 = get_int_b2(bxi->qs, QK_K/32 + kqsx);
         const uint8_t * signs_packed_8  = (const uint8_t *) &signs_packed_32;
 
-#pragma unroll
+    WGP_IQ_UNROLL  // WanGP: see vecdotq.cuh
         for (int l = 0; l < QR2_S; ++l) {
             const int * grid_pos = (const int *)(iq2s_grid + (qs[l] | ((qh << (8-2*l)) & 0x300)));
 
@@ -1493,7 +1493,7 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         const int       signs_packed_32 = get_int_b2(bxi->signs, kqsx);
         const uint8_t * signs_packed_8  = (const uint8_t *) &signs_packed_32;
 
-#pragma unroll
+    WGP_IQ_UNROLL  // WanGP: see vecdotq.cuh
         for (int l = 0; l < QR3_S; ++l) {
             const int2 grid_pos = make_int2(
                 iq3s_grid[qs[2*l+0] | ((qh << (8 - 2*l)) & 0x100)],
