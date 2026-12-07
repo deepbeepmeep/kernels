@@ -1,4 +1,32 @@
-# llamacpp-gguf-cuda 1.0.32
+# llamacpp-gguf-cuda 1.0.34
+
+## 1.0.34 additions: decoding windows of language models
+
+- **Row limit of the short-batch kernels** (`set_mmvq_max_rows(rows)`, NVIDIA, off by default): linears of up to `rows` activation rows (1-8) stay on the
+  per-row kernels in every format they serve, instead of llama.cpp's per-format tables, which send K-quants to the batch kernels from 5-7 rows. With
+  `set_mmvq_row_invariant(True)`, a verification window of any size up to 8 rows then gives each row the bits of a one-row pass. The fused SwiGLU linear
+  (`linear_swiglu`) takes 1-8 rows under row invariance for Q8_0, Q5_K and Q6_K, the formats of the shared experts it serves (1-4 otherwise:
+  `linear_swiglu_rows`). Set both before CUDA graphs are recorded: graphs keep their kernels.
+- **Precise routed experts, several rows per warp** (`routed_iq.forward_precise` with a negative `down` value in `warps`, `supports_down_many()`): the down
+  kernel reads the routing, the expert address and the activations once per token and slot and decodes consecutive rows of the expert. Same bits as the
+  one-row-per-warp kernel.
+- **Dependent launches** (compute capability 9.0 and later): the precise routed kernels start while the kernel before them in the stream ends. They and the
+  short-batch linears load their weight rows into the cache during that wait. Results are unchanged.
+- **NVFP4 routed experts of decoding windows** (`routed_iq.nvfp4_moe`, `nvfp4_moe_stage`; CUDA wheels, compute capability 8.9 and later, the hardware's
+  FP4 conversions on 10.0, 12.0 and 12.1): SwiGLU experts stored as NVFP4 rows, up to 8 tokens a pass, each distinct expert of the window read once. Ported from qwengine
+  (Apache 2.0, see `NOTICE-qwengine.txt`).
+- **Precise routed experts shared with a host** (`routed_iq.forward_precise_stage`, `supports_precise_stages()`): the gate / up and the down launches apart,
+  and a `pairs` input for the experts that have an id but no address: their weighted down rows, computed elsewhere, are read in their slots of each token's
+  sum. A host that follows the kernels' operations (chains of fused multiply-adds per 8 columns, 32 lanes, a fixed tree of additions, and the exponential of
+  `csrc/exact_math.h`, which `routed_iq.precise_exp` exposes) gives a token the bits of a pass whose experts are all on the GPU, wherever each expert is
+  computed. The K-quant weights are decoded with one fused multiply-add and the SwiGLU uses that exponential, so 1.0.34 results differ from 1.0.33's in the
+  last bits.
+- **NVFP4 rows with the precise sums** (`routed_iq.forward_precise_nvfp4_stage`, `supports_precise_nvfp4()`): the NVFP4 row banks of `nvfp4_moe` computed
+  with float32 chains instead of the tensor cores, by the same stages and with the same `pairs` input, for passes whose experts are not all on the GPU.
+- **Precise routed experts in the 2- and 3-bit grid formats** (`routed_iq.forward_precise` / `forward_precise_stage` with IQ2_XXS, IQ2_XS, IQ2_S,
+  IQ3_XXS and IQ3_S rows, `PRECISE_GRID_TYPES`, libraries exporting `iq_exact_grid_formats`): the gate / up and down rows of these formats decoded to
+  ggml's float32 values (every weight an exact product) with the precise kernels' float32 sums, any mix of them per projection. Used for unsloth's
+  UD-IQ2_XS Qwen4-35B-A3B experts (IQ2_XS / IQ2_S gate and up, IQ2_S / IQ3_XXS down).
 
 ## Routed IQ experts for Inkling 2 Mini
 

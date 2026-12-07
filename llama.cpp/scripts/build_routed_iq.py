@@ -7,6 +7,9 @@ import subprocess
 import tempfile
 
 
+FEATURE_ARCHS = ("100", "120", "121")
+
+
 def build(compiler, output, archs):
     root = Path(__file__).resolve().parents[1]
     ggml = root / "_vendor/llama.cpp/ggml"
@@ -15,11 +18,12 @@ def build(compiler, output, archs):
     args = [str(compiler), "-std=c++17", "-O3", "-shared"]
     if "nvcc" in compiler.name.lower():
         codes = archs or [code.removeprefix("sm_") for code in subprocess.check_output([str(compiler), "--list-gpu-code"], text=True).split() if code.removeprefix("sm_").isdigit() and int(code[3:]) >= 61]
-        codes = sorted(set(codes), key=int)
+        codes = sorted({code.rstrip("af") for code in codes}, key=int)
         if not codes:
             raise RuntimeError("The toolkit has no supported native integer-dot target")
-        for sm in codes:
-            args.append(f"-gencode=arch=compute_{sm},code=sm_{sm}")
+        for sm in codes:  # FEATURE_ARCHS: images with the architecture's own feature set (sm_120a ...), which the NVFP4 expert kernels' FP4 conversions need
+            feature = "a" if sm in FEATURE_ARCHS else ""
+            args.append(f"-gencode=arch=compute_{sm}{feature},code=sm_{sm}{feature}")
         args.append(f"-gencode=arch=compute_{codes[-1]},code=compute_{codes[-1]}")
         args.extend(["--threads", "3", "--expt-relaxed-constexpr", "-Xcompiler", "/Zc:preprocessor" if os.name == "nt" else "-fPIC"])
     else:
@@ -37,7 +41,10 @@ def build(compiler, output, archs):
     output = output.resolve()
     output.parent.mkdir(exist_ok=True, parents=True)
     args.extend([*["-I" + str(p) for p in includes], str(root / "csrc/routed_iq.cu"), "-o", str(output)])
-    with tempfile.TemporaryDirectory() as cwd:
+    scratch = os.environ.get("LLAMACPP_GGUF_ROUTED_TMPDIR")  # the compiler's temporaries: nvcc's link step fails when they are on a Windows drive mounted in WSL
+    if scratch:
+        env["TMPDIR"] = scratch
+    with tempfile.TemporaryDirectory(dir=scratch) as cwd:
         subprocess.run(args, cwd=cwd, env=env, check=True)
 
 

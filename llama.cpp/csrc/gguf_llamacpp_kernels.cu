@@ -1424,7 +1424,14 @@ at::Tensor gguf_cuda_linear(
     return output.reshape(output_shape);
 }
 
-// up . x * silu(gate . x) of two GGUF weights of one format and shape in one MMVQ launch (ggml's SwiGLU fusion), 1 to 4 input rows, the formats MMVQ serves
+int ggml_cuda_mmvq_swiglu_rows(ggml_type type);
+
+// The most input rows gguf_cuda_linear_swiglu takes for a format now (see ggml_cuda_mmvq_swiglu_rows).
+int64_t gguf_cuda_linear_swiglu_rows(const std::string & qtype_name) {
+    return ggml_cuda_mmvq_swiglu_rows(ggml_type_from_qtype_name(qtype_name));
+}
+
+// up . x * silu(gate . x) of two GGUF weights of one format and shape in one MMVQ launch (ggml's SwiGLU fusion), 1 to 4 input rows (1 to 8 with row invariance set, Q8_0 / Q5_K / Q6_K), the formats MMVQ serves
 // (not Q4_K / PTQ1_0, which short batches take to tensor cores). prequantized: gguf_cuda_quantize_mmvq of the input.
 at::Tensor gguf_cuda_linear_swiglu(at::Tensor raw_up, at::Tensor raw_gate, const std::string & qtype_name, std::vector<int64_t> tensor_shape, at::Tensor input,
                                    const std::string & output_dtype_name, c10::optional<at::Tensor> prequantized) {
@@ -1441,7 +1448,8 @@ at::Tensor gguf_cuda_linear_swiglu(at::Tensor raw_up, at::Tensor raw_gate, const
     }
     const int64_t rows = input_2d.size(0);
     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
-    TORCH_CHECK(rows >= 1 && rows <= 4 && type != GGML_TYPE_Q4_K && type != GGML_TYPE_PTQ1_0 && ggml_cuda_should_use_mmvq(type, cc, rows), "SwiGLU linear: 1 to 4 rows of an MMVQ format");
+    TORCH_CHECK(rows >= 1 && rows <= ggml_cuda_mmvq_swiglu_rows(type) && type != GGML_TYPE_Q4_K && type != GGML_TYPE_PTQ1_0 && ggml_cuda_should_use_mmvq(type, cc, rows),
+                "SwiGLU linear: 1 to 4 rows of an MMVQ format (1 to 8 with row invariance set, Q8_0 / Q5_K / Q6_K)");
     const size_t weight_bytes = static_cast<size_t>(out_features) * (in_features / ggml_blck_size(type)) * ggml_type_size(type);
     TORCH_CHECK(raw_up.numel() * raw_up.element_size() == static_cast<int64_t>(weight_bytes) && raw_gate.numel() * raw_gate.element_size() == static_cast<int64_t>(weight_bytes), "SwiGLU linear: weights of the shape");
     const at::ScalarType output_dtype = scalar_type_from_name(output_dtype_name);

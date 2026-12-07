@@ -12,3 +12,7 @@ by DeepBeepMeep. Their WanGP Community License 2.0 is preserved in
 `LICENSE-WanGP.txt`, with original notices in the files. The Triton path uses
 the installed Triton compiler at runtime; the SM75 path uses CUDA's NVRTC and
 driver libraries. Neither compiler/runtime is bundled by this package.
+
+The NVFP4 routed expert kernels (`csrc/nvfp4_moe.cuh`, compiled into the routed library of the CUDA wheels) are ported from qwengine
+(https://github.com/satellitedown/qwengine, Apache License 2.0), itself derived in part from fngine, ingine, Cinference and NInfer. Its
+license text is preserved in `LICENSE-qwengine.txt` and its notice, with the description of the port, in `NOTICE-qwengine.txt`.

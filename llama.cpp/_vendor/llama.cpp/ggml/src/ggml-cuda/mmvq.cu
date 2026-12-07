@@ -289,9 +289,18 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
     return MMVQ_MAX_BATCH_SIZE;
 }
 
+// WanGP: the most rows MMVQ takes instead of the tables below (0: the tables), for callers whose matrices are small enough that MMQ's tiles and stream-k
+// fixup cost more than MMVQ's repeated decoding (the tables were tuned on large matrices). Read at each launch: CUDA graphs keep their kernels.
+static int g_mmvq_max_rows = 0;
+void ggml_cuda_set_mmvq_max_rows(int rows) { g_mmvq_max_rows = rows < 0 ? 0 : rows > MMVQ_MAX_BATCH_SIZE ? MMVQ_MAX_BATCH_SIZE : rows; }
+int ggml_cuda_mmvq_max_rows() { return g_mmvq_max_rows; }
+
 bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
     if (!ggml_is_quantized(type)) {
         return false;
+    }
+    if (g_mmvq_max_rows > 0 && type != GGML_TYPE_PTQ1_0 && GGML_CUDA_CC_IS_NVIDIA(cc)) {
+        return ne11 <= g_mmvq_max_rows;
     }
     if (type == GGML_TYPE_PTQ1_0 && GGML_CUDA_CC_IS_NVIDIA(cc) && cc >= GGML_CUDA_CC_TURING) {
         return ne11 <= 7;
@@ -574,6 +583,32 @@ static constexpr __host__ __device__ int calc_launch_rows_per_block(ggml_type ty
     return rows4 ? 4 : calc_rows_per_block(ncols_dst, table_id, small_k, calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters, invariant));
 }
 
+// WanGP: bytes of a quantized block, for the L2 prefetch of a block's weight rows before the PDL wait (0: no prefetch).
+template <ggml_type type> static constexpr __device__ int mmvq_block_bytes() {
+    switch (type) {
+        case GGML_TYPE_Q4_0: return sizeof(block_q4_0);
+        case GGML_TYPE_Q4_1: return sizeof(block_q4_1);
+        case GGML_TYPE_Q5_0: return sizeof(block_q5_0);
+        case GGML_TYPE_Q5_1: return sizeof(block_q5_1);
+        case GGML_TYPE_Q8_0: return sizeof(block_q8_0);
+        case GGML_TYPE_Q2_K: return sizeof(block_q2_K);
+        case GGML_TYPE_Q3_K: return sizeof(block_q3_K);
+        case GGML_TYPE_Q4_K: return sizeof(block_q4_K);
+        case GGML_TYPE_Q5_K: return sizeof(block_q5_K);
+        case GGML_TYPE_Q6_K: return sizeof(block_q6_K);
+        case GGML_TYPE_IQ2_XXS: return sizeof(block_iq2_xxs);
+        case GGML_TYPE_IQ2_XS: return sizeof(block_iq2_xs);
+        case GGML_TYPE_IQ2_S: return sizeof(block_iq2_s);
+        case GGML_TYPE_IQ3_XXS: return sizeof(block_iq3_xxs);
+        case GGML_TYPE_IQ3_S: return sizeof(block_iq3_s);
+        case GGML_TYPE_IQ1_S: return sizeof(block_iq1_s);
+        case GGML_TYPE_IQ1_M: return sizeof(block_iq1_m);
+        case GGML_TYPE_IQ4_NL: return sizeof(block_iq4_nl);
+        case GGML_TYPE_IQ4_XS: return sizeof(block_iq4_xs);
+        default: return 0;
+    }
+}
+
 template <ggml_type type, int ncols_dst, bool has_fusion, bool small_k = false, bool halve_iters = false, typename dst_t = float, bool rows4 = false, bool invariant = false>
 __launch_bounds__(calc_nwarps(type, ncols_dst, get_device_table_id(), small_k, halve_iters, invariant)*ggml_cuda_get_physical_warp_size(), rows4 ? 2 : 1)
 static __global__ void mul_mat_vec_q(
@@ -609,6 +644,22 @@ static __global__ void mul_mat_vec_q(
     uint32_t channel_y;
     uint32_t sample_dst;
 
+#if defined(GGML_CUDA_USE_PDL) && defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= GGML_CUDA_CC_HOPPER
+    // WanGP: while the kernels before end, this block's weight rows stream into L2 (no expert routing: they do not depend on them); the loop below reads them there.
+    if constexpr (mmvq_block_bytes<type>() > 0) {
+        if (!ids) {
+            constexpr int block_bytes = mmvq_block_bytes<type>();
+            const int row_lines = (blocks_per_row_x * block_bytes + 127) / 128;
+            const char * rows = (const char *) vx + (size_t(fastdiv(blockIdx.z, sample_ratio)) * stride_sample_x + size_t(fastdiv(channel_dst, channel_ratio)) * stride_channel_x + size_t(row0) * stride_row_x) * block_bytes;
+            for (int index = tid; index < rows_per_cuda_block * row_lines; index += nwarps * warp_size) {
+                const int row = index / row_lines;
+                if (rows_per_cuda_block == 1 || uint32_t(row0 + row) < stride_col_dst) {
+                    asm volatile("prefetch.global.L2 [%0];" :: "l"(rows + size_t(row) * stride_row_x * block_bytes + size_t(index % row_lines) * 128));
+                }
+            }
+        }
+    }
+#endif
     ggml_cuda_pdl_sync();
     channel_x  = ncols_dst == 1 && ids ? ids[channel_dst]                     : fastdiv(channel_dst, channel_ratio);
     channel_y  = ncols_dst == 1 && ids ? fastmodulo(channel_dst, nchannels_y) : channel_dst;
@@ -907,6 +958,17 @@ static std::pair<dim3, dim3> calc_launch_params(
     return {block_nums, block_dims};
 }
 
+// WanGP: the formats whose gate fusion is instantiated for 5 to 8 rows too (the shared experts of decoding windows, NVIDIA): each format adds its kernels
+// for every architecture, and all of them nearly doubled this library.
+template <ggml_type type> static constexpr bool mmvq_wide_fusion() {
+#if defined(GGML_USE_HIP)
+    return false;
+#else
+    return type == GGML_TYPE_Q8_0 || type == GGML_TYPE_Q5_K || type == GGML_TYPE_Q6_K;
+#endif
+}
+int ggml_cuda_mmvq_swiglu_rows(ggml_type type);
+
 template<ggml_type type, int c_ncols_dst, bool small_k = false, bool halve_iters = false, typename dst_t = float, bool rows4 = false, bool invariant = false>
 static void mul_mat_vec_q_switch_fusion(
         const void * vx, const void * vy, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, dst_t * dst,
@@ -930,7 +992,10 @@ static void mul_mat_vec_q_switch_fusion(
         }
     }
 
-    if constexpr (c_ncols_dst <= 4) {  // WanGP: a gate fusion of 2 to 4 rows (speculative verification), where MMVQ sums each row as it sums one row
+    // WanGP: a gate fusion of 2 to 4 rows (speculative verification), where MMVQ sums each row as it sums one row; 5 to 8 for callers that set row invariance
+    // (mmvq_wide_fusion). Not the 4-row block at 7 or 8 rows: its two sets of partial sums (7 warps x rows x 4 x 32 floats each) pass the 48 KB of shared
+    // memory; the host launches those with 2 rows per block (rows_4 below), which sums each row the same way.
+    if constexpr (c_ncols_dst <= 4 || (mmvq_wide_fusion<type>() && !(rows4 && c_ncols_dst > 6))) {
         if (has_fusion) {
             const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
             ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, true, small_k, halve_iters, dst_t, rows4, invariant>, launch_params,
@@ -941,7 +1006,7 @@ static void mul_mat_vec_q_switch_fusion(
         }
     }
 
-    GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst <= 4");
+    GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst <= 8");
 
     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
     ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, dst_t, rows4, invariant>, launch_params,
@@ -1109,7 +1174,8 @@ static void mul_mat_vec_q_switch_ncols_dst(
             // only changes the rows per block, not how a row's K loop is split)
             const bool invariant  = ggml_cuda_mmvq_row_invariant();
             const bool rows_halve = invariant && !should_use_small_k(1) && should_halve_iters();
-            const bool rows_4     = rows_halve && ncols_dst >= 5 && nrows_x % 4 == 0;
+            const bool fused      = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr || fusion.x_scale != nullptr || fusion.gate_scale != nullptr;
+            const bool rows_4     = rows_halve && ncols_dst >= 5 && nrows_x % 4 == 0 && !(fused && ncols_dst > 6);  // (a fused block of 7 or 8 rows: mul_mat_vec_q_switch_fusion)
             const auto launch_rows = [&](auto ncols_tag, auto halve_iters_tag, auto rows4_tag, auto invariant_tag) {
                 static constexpr int c_ncols_dst = decltype(ncols_tag)::value;
                 constexpr bool c_promoted =
@@ -1461,12 +1527,19 @@ void ggml_cuda_op_mul_mat_vec_q(
     GGML_UNUSED_VARS(src1, dst, src1_ddf_i, src1_ncols, src1_padded_row_size);
 }
 
+// WanGP: the most rows ggml_cuda_mmvq_swiglu takes for a format now: 4, or 8 with row invariance set for the formats of mmvq_wide_fusion.
+int ggml_cuda_mmvq_swiglu_rows(ggml_type type) {
+    const bool wide = type == GGML_TYPE_Q8_0 ? mmvq_wide_fusion<GGML_TYPE_Q8_0>() : type == GGML_TYPE_Q5_K ? mmvq_wide_fusion<GGML_TYPE_Q5_K>() : type == GGML_TYPE_Q6_K && mmvq_wide_fusion<GGML_TYPE_Q6_K>();
+    return g_mmvq_row_invariant && wide ? MMVQ_MAX_BATCH_SIZE : 4;
+}
+
 // Typed output: identical architecture dispatch and FP32 accumulation,
 // with the same final FP16/BF16 rounding performed in the output store.
-// WanGP: up . x times silu(gate . x) in one launch (ggml's SwiGLU fusion), 1 to 4 tokens: F32, F16 or BF16 output.
+// WanGP: up . x times silu(gate . x) in one launch (ggml's SwiGLU fusion), 1 to 4 tokens, 1 to 8 with row invariance set for Q8_0, Q5_K and Q6_K (each
+// row then keeps the sums of the row alone at every count): F32, F16 or BF16 output.
 void ggml_cuda_mmvq_swiglu(const void * up, const void * gate, ggml_type type, const void * quantized,
                            void * output, ggml_type output_type, int columns, int rows, int tokens, int padded_columns, cudaStream_t stream) {
-    GGML_ASSERT(tokens >= 1 && tokens <= 4);
+    GGML_ASSERT(tokens >= 1 && tokens <= ggml_cuda_mmvq_swiglu_rows(type));
     ggml_cuda_mm_fusion_args_device fusion{};
     fusion.gate = gate;
     fusion.glu_op = GGML_GLU_OP_SWIGLU;

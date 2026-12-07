@@ -57,6 +57,8 @@ def main():
     run('linear_chunked', 'test_linear_chunked.py')
     run('routed_iq', 'test_routed_iq.py', pytest=True)
     run('qwen4_paths', 'test_qwen4_paths.py', pytest=True)
+    run('mmvq_row_invariant', 'test_mmvq_row_invariant.py')
+    run('decode_windows', 'test_decode_windows.py', pytest=True)
     report = dict(wheel=args.wheel.name, python=sys.version, checks=records, passed=True)
     (out / 'validation.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print('PASSED', args.wheel.name, flush=True)

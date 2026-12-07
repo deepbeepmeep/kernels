@@ -233,6 +233,21 @@ def mmvq_row_invariant() -> bool:
     return has_mmvq_row_invariance() and bool(_C.mmvq_row_invariant())
 
 
+def has_mmvq_max_rows() -> bool:
+    """Whether this build lets a caller keep MMVQ up to a row count of its own (set_mmvq_max_rows)."""
+    return hasattr(_C, "set_mmvq_max_rows")
+
+
+def set_mmvq_max_rows(rows: int) -> None:
+    """The most rows (1-8) MMVQ takes on NVIDIA GPUs instead of the per-format tables, which send K-quants to MMQ from 5-7 rows (tuned on large matrices);
+    0 restores the tables. Set before CUDA graph capture: graphs keep their kernels."""
+    _C.set_mmvq_max_rows(int(rows))
+
+
+def mmvq_max_rows() -> int:
+    return int(_C.mmvq_max_rows()) if has_mmvq_max_rows() else 0
+
+
 def iq_rows_revision() -> int:
     """Revision of the multi-row IQ kernels: a measured decision holds for the revision it was measured with."""
     from . import _iq_rows
@@ -355,9 +370,14 @@ def quantize_mmvq(input_tensor: torch.Tensor, in_features: int) -> torch.Tensor:
     return _C.quantize_mmvq(input_tensor, int(in_features))
 
 
+def linear_swiglu_rows(qtype_name: str) -> int:
+    """The most rows linear_swiglu takes for a format now: 4, or 8 with row invariance set (set_mmvq_row_invariant) for Q8_0, Q5_K and Q6_K on NVIDIA GPUs."""
+    return int(_C.linear_swiglu_rows(qtype_name)) if hasattr(_C, "linear_swiglu_rows") else 4
+
+
 def linear_swiglu_supported(qtype_name: str, rows: int, device_index: int) -> bool:
-    """Whether linear_swiglu serves these rows of this format: 1 to 4 rows of a format the MMVQ dispatch serves (not Q4_K / PTQ1_0, taken to tensor cores)."""
-    return hasattr(_C, "linear_swiglu") and 1 <= rows <= 4 and qtype_name not in ("Q4_K", "PTQ1_0") and supports_linear_fusions(qtype_name, rows, device_index)
+    """Whether linear_swiglu serves these rows of this format: 1 to linear_swiglu_rows() rows of a format the MMVQ dispatch serves (not Q4_K / PTQ1_0, taken to tensor cores)."""
+    return hasattr(_C, "linear_swiglu") and 1 <= rows <= linear_swiglu_rows(qtype_name) and qtype_name not in ("Q4_K", "PTQ1_0") and supports_linear_fusions(qtype_name, rows, device_index)
 
 
 def linear_swiglu(raw_up: torch.Tensor, raw_gate: torch.Tensor, qtype_name: str, tensor_shape, input_tensor: torch.Tensor, output_dtype: torch.dtype, prequantized=None) -> torch.Tensor:
@@ -408,5 +428,5 @@ __all__ = [
     "supports_embedding_qtype_name", "supports_linear_qtype_name", "supports_qtype_name", "supports_linear_fusions",
     "supports_linear_layout", "packed_row_kernel",
     "has_bounded_batched_reads", "has_head_candidates", "head_candidates", "head_group_bits", "head_sign_bits", "has_short_batch_policy", "set_short_batch_mode", "short_batch_mode", "set_short_batch_decision", "clear_short_batch_decisions",
-    "has_mmvq_row_invariance", "set_mmvq_row_invariant", "mmvq_row_invariant",
+    "has_mmvq_row_invariance", "set_mmvq_row_invariant", "mmvq_row_invariant", "has_mmvq_max_rows", "set_mmvq_max_rows", "mmvq_max_rows",
 ]

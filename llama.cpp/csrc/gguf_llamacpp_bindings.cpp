@@ -10,6 +10,9 @@
 at::Tensor prism_hadamard(at::Tensor, at::Tensor, bool, int64_t, int64_t, int64_t);
 void ggml_cuda_set_mmvq_row_invariant(bool enabled);
 bool ggml_cuda_mmvq_row_invariant();
+void ggml_cuda_set_mmvq_max_rows(int rows);
+int ggml_cuda_mmvq_max_rows();
+int64_t gguf_cuda_linear_swiglu_rows(const std::string & qtype_name);
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("supports_linear_fusions", &gguf_cuda_supports_linear_fusions);
@@ -40,8 +43,11 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("linear_swiglu", &gguf_cuda_linear_swiglu, "up . x * silu(gate . x) of two GGUF weights in one MMVQ launch, 1 to 4 rows.",
         pybind11::arg("raw_up"), pybind11::arg("raw_gate"), pybind11::arg("qtype_name"), pybind11::arg("tensor_shape"), pybind11::arg("input"),
         pybind11::arg("output_dtype_name"), pybind11::arg("prequantized") = pybind11::none());
+    m.def("linear_swiglu_rows", &gguf_cuda_linear_swiglu_rows, "The most rows linear_swiglu takes for a format now: 4, or 8 with row invariance set for Q8_0, Q5_K and Q6_K.", pybind11::arg("qtype_name"));
     m.def("set_mmvq_row_invariant", &ggml_cuda_set_mmvq_row_invariant, "MMVQ at 2-8 rows: each row summed as when computed alone (off by default; captured CUDA graphs keep their setting).");
     m.def("mmvq_row_invariant", &ggml_cuda_mmvq_row_invariant, "Whether MMVQ at 2-8 rows is row-invariant.");
+    m.def("set_mmvq_max_rows", &ggml_cuda_set_mmvq_max_rows, "The most rows (1-8) MMVQ takes on NVIDIA GPUs instead of the per-format tables; 0: the tables (captured CUDA graphs keep their kernels).");
+    m.def("mmvq_max_rows", &ggml_cuda_mmvq_max_rows, "The MMVQ row limit set by set_mmvq_max_rows (0: the tables).");
     m.def("embedding", &gguf_cuda_embedding, "GGUF embedding lookup using CUDA row dequantization.");
     m.def("linear_chunked", &gguf_cuda_linear_chunked,
         "Linear over many rows in one cooperative launch, its Q8 ring bounded by scratch_bytes; None when unsupported.");

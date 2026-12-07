@@ -18,6 +18,7 @@ DOWN_TYPES = (20, 42)
 ROLE_TYPES = (8, 12, 13, 14, 23)  # Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS: gate / up or down rows (iq_rows_role), with the plain SwiGLU or capped
 BLOCK_VALUES = {8: 32, 12: 256, 13: 256, 14: 256, 20: 32, 23: 256, 42: 64}  # values per quantization block of the down formats
 PRECISE_TYPES = (8, 12, 13, 14, 23)  # forward_precise: Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS
+PRECISE_GRID_TYPES = (16, 17, 22, 18, 21)  # forward_precise of libraries exporting iq_exact_grid_formats: IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S
 PRECISE_WARPS = (4, 1)  # forward_precise: warps (rows) per block of the gate / up kernel, rows per block of the down kernel (topk warps each); results do not depend on them
 
 
@@ -43,7 +44,114 @@ def require_native():
 def supported_precise(types):
     """Whether forward_precise computes experts of these (gate, up, down) ggml types."""
     gate, up, down = types
-    return gate == up and gate in PRECISE_TYPES and down in PRECISE_TYPES and hasattr(_library(), "iq_exact_forward")
+    types = PRECISE_TYPES + (PRECISE_GRID_TYPES if hasattr(_library(), "iq_exact_grid_formats") else ())
+    return gate == up and gate in types and down in types and hasattr(_library(), "iq_exact_forward")
+
+
+def supports_nvfp4_moe():
+    """Whether nvfp4_moe computes NVFP4 experts of decoding windows on the tensor cores (Qwen4's shapes, compute capability 8.9 or later)."""
+    return hasattr(_library(), "iq_nvfp4_moe") and torch.version.hip is None and torch.cuda.is_available() and torch.cuda.get_device_capability() >= (8, 9)
+
+
+def supports_nvfp4_moe_bf16_rows():
+    """Whether nvfp4_moe takes bf16_rows (rows holding BF16 values read as one part)."""
+    return hasattr(_library(), "iq_nvfp4_moe_bf16_rows")
+
+
+def nvfp4_moe(x, ids, probabilities, pointers, intermediate, out=None, parts=3, act=None, bf16_rows=False):
+    """NVFP4 SwiGLU routed experts of up to 8 tokens a group on the tensor cores (qwengine's kernels on the pointer table of shared/kernels/expert_rows_triton.py), each
+    distinct expert of a window read once: float32 [tokens, hidden]. x float32 [tokens, hidden]; ids [tokens, 8]; probabilities [tokens, 8]; pointers int64 [experts, 6].
+    parts 3: float32 activations as three exact BF16 parts; 1: rounded to BF16. bf16_rows: the rows of x hold BF16 values (a float32 copy of BF16 rows): read as one part,
+    the same results for less work. Each row's result depends only on its own token. No host read: graph-safe."""
+    tokens, hidden = x.shape
+    topk = ids.shape[-1]
+    x = x.float().contiguous()
+    ids = ids.to(device=x.device, dtype=torch.int32).contiguous()
+    probabilities = probabilities.to(device=x.device, dtype=torch.float32).contiguous()
+    act = torch.empty((8 * topk, parts, intermediate), device=x.device, dtype=torch.bfloat16) if act is None else act
+    out = torch.empty((tokens, hidden), device=x.device, dtype=torch.float32) if out is None else out
+    lib = _library()
+    lib.iq_nvfp4_moe.argtypes = [ctypes.c_void_p] * 4 + [ctypes.c_int] + [ctypes.c_void_p] * 2 + [ctypes.c_int] * 5 + [ctypes.c_void_p]
+    _check(lib.iq_nvfp4_moe(x.data_ptr(), ids.data_ptr(), probabilities.data_ptr(), pointers.data_ptr(), pointers.shape[1], act.data_ptr(), out.data_ptr(),
+                            tokens, hidden, intermediate, topk, parts + (10 if bf16_rows else 0), torch.cuda.current_stream(x.device).cuda_stream))
+    return out
+
+
+def supports_nvfp4_moe_stages():
+    """Whether nvfp4_moe_stage exists (the two launches of nvfp4_moe apart, BF16 rows, the routing counts and the write into the residual streams)."""
+    return hasattr(_library(), "iq_nvfp4_moe_stage")
+
+
+def nvfp4_moe_stage(stage, x, ids, probabilities, pointers, intermediate, act, out=None, parts=3, bf16_rows=False, counts=None, state=None, weights=None, shared=None):
+    """One stage of nvfp4_moe for a pass of at most 8 tokens: 1 the gate / up launch, 2 the down launch, 3 both; the caller may queue between them what the second reads.
+    x: float32 [tokens, hidden] (bf16_rows: holding BF16 values) or BF16 [tokens, hidden], read as it is; ids int32 [tokens, 8] and probabilities float32 [tokens, 8],
+    contiguous; act: BF16 scratch [64, parts, intermediate] shared by the two stages. counts (stage 1): int32 [experts], counts[expert] += the pairs routed to it.
+    state (stage 2): float32 [tokens, streams * hidden] with weights float32 [tokens, streams] and shared float32 [tokens, hidden]: state += (the experts' sum + shared) *
+    weights in place, nothing written to out. No host read: graph-safe."""
+    tokens, hidden = x.shape
+    rows = 2 if x.dtype == torch.bfloat16 else int(bf16_rows)
+    lib = _library()
+    lib.iq_nvfp4_moe_stage.argtypes = [ctypes.c_void_p] * 4 + [ctypes.c_int] + [ctypes.c_void_p] * 2 + [ctypes.c_int] * 6 + [ctypes.c_void_p] * 4 + [ctypes.c_int, ctypes.c_void_p]
+    address = lambda tensor: None if tensor is None else tensor.data_ptr()
+    _check(lib.iq_nvfp4_moe_stage(x.data_ptr(), ids.data_ptr(), probabilities.data_ptr(), pointers.data_ptr(), pointers.shape[1], act.data_ptr(), address(out), tokens, hidden, intermediate,
+                                  ids.shape[-1], parts + 10 * rows, stage, address(counts), address(state), address(weights), address(shared), 0 if weights is None else weights.shape[1],
+                                  torch.cuda.current_stream(x.device).cuda_stream))
+    return out
+
+
+def supports_precise_stages():
+    """Whether forward_precise_stage exists (the gate / up and down launches apart, pairs computed elsewhere read in their slot of each token's sum)."""
+    return hasattr(_library(), "iq_exact_stage")
+
+
+def forward_precise_stage(stage, x, ids, probabilities, pointers, intermediate, types, out, mid, warps=PRECISE_WARPS, pairs=None):
+    """One stage of forward_precise for a caller that queues work between the two launches: 1 the gate / up launch (into mid), 2 the down launch (into out), 3 both.
+    x BF16 or float32 [tokens, hidden], ids int32 [tokens, topk], probabilities float32 [tokens, topk], mid float32 [tokens * topk, intermediate] and out float32
+    [tokens, hidden]: contiguous, x and mid 16-byte aligned, read and written as they are. pairs (stage 2, or None): float32 [tokens * topk, hidden], for the pairs
+    whose expert has an id but a zero address in pointers: their down rows times their probability, computed elsewhere with the same arithmetic (a CPU). Each is
+    read in its slot of the token's sum, so that the result is the one of a pass whose experts all have addresses, bit for bit. No host read: graph-safe."""
+    tokens, hidden = x.shape
+    lib = _library()
+    lib.iq_exact_stage.argtypes = [ctypes.c_void_p, ctypes.c_int] + [ctypes.c_void_p] * 5 + [ctypes.c_int] * 9 + [ctypes.c_void_p] * 2
+    _check(lib.iq_exact_stage(x.data_ptr(), int(x.dtype == torch.bfloat16), ids.data_ptr(), probabilities.data_ptr(), pointers.data_ptr(), mid.data_ptr(), out.data_ptr(),
+                              tokens, hidden, intermediate, ids.shape[-1], types[0], types[2], *warps, stage, None if pairs is None else pairs.data_ptr(),
+                              torch.cuda.current_stream(x.device).cuda_stream))
+    return out
+
+
+def supports_precise_nvfp4():
+    """Whether forward_precise_nvfp4_stage exists (the NVFP4 row banks with the sums of forward_precise instead of the tensor cores')."""
+    return hasattr(_library(), "iq_exact_nvfp4_stage")
+
+
+def forward_precise_nvfp4_stage(stage, x, ids, probabilities, pointers, intermediate, out, mid, warps=(4, 1), pairs=None):
+    """The routed experts of NVFP4 row banks (the pointer table of nvfp4_moe: int64 [experts, 6 or more]) with float32 activations and the chains and sums of
+    forward_precise: a weight is its E2M1 value times its block scale, a row's sum is multiplied by its expert's factor. stage: 1 the gate / up launch (into mid),
+    2 the down launch (into out), 3 both. x BF16 or float32 [tokens, hidden], ids int32 [tokens, topk], probabilities float32 [tokens, topk], mid float32
+    [tokens * topk, intermediate], out float32 [tokens, hidden]: contiguous, x and mid 16-byte aligned. warps: rows per block of each launch. pairs (stage 2, or
+    None): float32 [tokens * topk, hidden], the weighted down rows of the pairs whose expert has no address, computed elsewhere with the same operations (a CPU)
+    and read in their slots: for passes whose experts are not all in VRAM, where the tensor-core kernels' sums cannot be reproduced. No host read: graph-safe."""
+    tokens, hidden = x.shape
+    lib = _library()
+    lib.iq_exact_nvfp4_stage.argtypes = [ctypes.c_void_p, ctypes.c_int] + [ctypes.c_void_p] * 3 + [ctypes.c_int] + [ctypes.c_void_p] * 2 + [ctypes.c_int] * 7 + [ctypes.c_void_p] * 2
+    _check(lib.iq_exact_nvfp4_stage(x.data_ptr(), int(x.dtype == torch.bfloat16), ids.data_ptr(), probabilities.data_ptr(), pointers.data_ptr(), pointers.shape[1], mid.data_ptr(), out.data_ptr(),
+                                    tokens, hidden, intermediate, ids.shape[-1], *warps, stage, None if pairs is None else pairs.data_ptr(), torch.cuda.current_stream(x.device).cuda_stream))
+    return out
+
+
+def precise_exp(values, out=None):
+    """exp of float32 values as the SwiGLU of forward_precise computes it: float64 steps in a fixed order, so the same bits on every GPU and on a CPU that
+    runs the same steps (csrc/exact_math.h). values float32, contiguous."""
+    out = torch.empty_like(values) if out is None else out
+    lib = _library()
+    lib.iq_exact_exp.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p]
+    _check(lib.iq_exact_exp(values.data_ptr(), out.data_ptr(), values.numel(), torch.cuda.current_stream(values.device).cuda_stream))
+    return out
+
+
+def supports_down_many():
+    """Whether forward_precise takes a negative down value in warps: the down kernel with that many consecutive rows per warp."""
+    return hasattr(_library(), "iq_exact_down_many")
 
 
 def forward_precise(x, ids, probabilities, pointers, intermediate, types, out=None, mid=None, warps=PRECISE_WARPS):

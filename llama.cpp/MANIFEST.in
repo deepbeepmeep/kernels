@@ -1,5 +1,5 @@
 include README.md THIRD_PARTY_NOTICES.md PRISM_PTQ1_PORT.md pyproject.toml setup.py
-include LICENSE-WanGP.txt
+include LICENSE-WanGP.txt LICENSE-qwengine.txt NOTICE-qwengine.txt
 include src/llamacpp_gguf_cuda/_packed_turing.cu
 include src/llamacpp_gguf_cuda/_ptq1_turing.cu
 include hip_build.py build_hip.ps1 HIP.md

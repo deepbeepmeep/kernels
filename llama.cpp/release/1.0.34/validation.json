@@ -1,0 +1,53 @@
+{
+  "version": "1.0.34",
+  "cuda_architecture_tested": "SM120",
+  "rtx40_code": "the routed library's code for compute capability 8.9, built alone with its portable form and run on SM120 by the driver's compiler: test_decode_windows.py, test_routed_iq.py and test_qwen4_paths.py passed (70 tests); not executed on a GPU of compute capability 8.9",
+  "natives": "each wheel is the published 1.0.33 wheel of its stack with the routed library and the Python package of this release, and for the CUDA wheels the _C extension; its other files are byte-identical",
+  "wheels": [
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch210cu130py311-cp311-cp311-linux_x86_64.whl",
+      "size": 339148447,
+      "sha256": "db010eef2d211b051307edfebff1389c5b34d0f22bff7d44ba5bceb3697ffa9b",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.33, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths, MMVQ row invariance, decoding windows",
+      "compatibility": "870 outputs bit-identical to 1.0.33",
+      "new_tests": "test_decode_windows.py 33 passed; test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch210cu130py311-cp311-cp311-win_amd64.whl",
+      "size": 333137917,
+      "sha256": "57c3a505ea630231d242bae7d307850c4d9af295f8f52ed5c2d9624a34eb2f03",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.33, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths, MMVQ row invariance, decoding windows",
+      "compatibility": "870 outputs bit-identical to 1.0.33",
+      "new_tests": "test_decode_windows.py 33 passed; test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch213rocm100py312-cp312-cp312-linux_x86_64.whl",
+      "size": 41369028,
+      "sha256": "e07c467a6f5d1073c3eb4227b55df86f7db6fc1457d86c7fb174b08cdb2b0722",
+      "validation": "imported in its PyTorch 2.13.0+rocm10.0.0 environment with its native libraries loaded; the multi-row down kernel present, the row limit and the NVFP4 experts reported unsupported as they must be (the main extension is the one of 1.0.33); not executed on AMD hardware",
+      "routed_library": "libamdhip64.so.7 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 ; highest GLIBC_2.17; 0 rpath entries"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch213rocm100py312-cp312-cp312-win_amd64.whl",
+      "size": 37100602,
+      "sha256": "21c3e9b23baf1e3f0fe6e9637e081877706c8cacb3bcfed59a3721155d7d7b6d",
+      "validation": "imported in its PyTorch 2.13.0+rocm10.0.0 environment with its native libraries loaded; the multi-row down kernel present, the row limit and the NVFP4 experts reported unsupported as they must be (the main extension is the one of 1.0.33); not executed on AMD hardware"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch271cu128py310-cp310-cp310-linux_x86_64.whl",
+      "size": 537284241,
+      "sha256": "d3d9a4c80be6c262e7c80e7f5734d99ed89446cbb1c363ded0a6bf725b355da1",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.33, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths, MMVQ row invariance, decoding windows",
+      "compatibility": "870 outputs bit-identical to 1.0.33",
+      "new_tests": "test_decode_windows.py 33 passed; test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    },
+    {
+      "name": "llamacpp_gguf_cuda-1.0.34+torch271cu128py310-cp310-cp310-win_amd64.whl",
+      "size": 525566048,
+      "sha256": "41916bd0dde33a1d5f8ae8998e4cd24458adf6d689756ef5368348756060f31b",
+      "validation": "full release suite (validate_wheel.py): compatibility snapshot against 1.0.33, linears / attention / padding, PTQ1_0, Hadamard, Prism decode, linear fusions, chunked linears, routed IQ experts, Qwen4 paths, MMVQ row invariance, decoding windows",
+      "compatibility": "870 outputs bit-identical to 1.0.33",
+      "new_tests": "test_decode_windows.py 33 passed; test_routed_iq.py 8 passed, test_qwen4_paths.py 29 passed"
+    }
+  ]
+}

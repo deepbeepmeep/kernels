@@ -2,6 +2,7 @@
 // Quantized dot products and block definitions are from ggml (MIT, _vendor/llama.cpp/ggml/LICENSE).
 #include "vecdotq.cuh"
 #include "gpu_compat.h"
+#include "gpu_launch.h"
 #include "routed_iq_mma.cuh"
 #include "routed_iq_rdna.cuh"
 
@@ -166,4 +167,8 @@ IQ_API int iq_rows_role(const void * x, const int * ids, const int * pairs, cons
 }
 
 // Routed experts with float32 activations (precise)
+#include "exact_math.h"
 #include "routed_exact.cuh"
+
+// NVFP4 routed experts of decoding windows (qwengine port)
+#include "nvfp4_moe.cuh"
